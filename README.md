@@ -2,7 +2,9 @@
 
 **Clash 多平台客户端外壳** —— 以 [Clash-Core](https://github.com/Muzi2333/Clash-Core) 为唯一业务核心，为各平台做「系统能力对接 + 打包发布」的特化层；所有平台共用同一份 Vue 3 SPA 界面，保证 UI 与交互完全一致。
 
-> 状态：**设计阶段**（v0.1 骨架待迁移）。本仓库当前包含设计文档与许可证，源实现源自上游 [chenpingonline/Clash-Manager](https://github.com/chenpingonline/Clash-Manager)（v1.7.4）与 [chenpingonline/Clash-for-fnos](https://github.com/chenpingonline/Clash-for-fnos)。
+> 状态：**设计阶段**（v0.1 骨架待迁移）。本仓库当前包含设计文档与许可证。
+>
+> **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
 ## 定位
 
@@ -27,17 +29,19 @@
 | 文档 | 内容 |
 |---|---|
 | [docs/00-总览与路线图.md](docs/00-总览与路线图.md) | 两个项目的关系、现有三仓库源码去向、五条设计原则、Phase 0–7 路线图 |
+| [docs/01-Clash-Core-设计文档.md](docs/01-Clash-Core-设计文档.md) | 核心平台设计（Clash-Core 仓库同名文档） |
 | [docs/02-Clash-App-设计文档.md](docs/02-Clash-App-设计文档.md) | 多平台外壳与平台特化设计：共享 SPA、各端壳、职责边界、打包 |
 | [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
-
-核心平台设计见 [Clash-Core docs/01](https://github.com/Muzi2333/Clash-Core/blob/main/docs/01-Clash-Core-%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3.md)。
+| [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录：`platforms/<os>/`）、品牌显示名、纯 CI 构建、Actions 骨架 |
 
 ## 核心约束
 
 - **唯一 UI 源**：`ui/` 是全部平台界面的唯一来源，壳层禁止写平台 CSS、禁止覆盖样式。
 - **能力驱动**：前端只读 `/api/v1/runtime` 的 `capabilities` 决定功能显隐，不写 `if (isAndroid)` 一类平台分支。
 - **壳只做三件事**：拉起 Core、注入系统能力、打包签名分发。业务逻辑一律回到 Core。
+- **显示名统一 `Clash`**：系统显示名/品牌名在所有平台一致；平台差异只出现在包 ID、进程名、产物文件名（见 `04` 文档 §2）。测试版/商店版用 `Clash Dev` / `Clash Beta` 后缀。
 - **`core.lock` 锁版本**：壳按锁定的 Core 版本构建，避免 UI 与核心契约漂移。
+- **构建全部在 CI**：本地零工具链；打 tag 触发 `release.yml` 产出各平台安装包与 `SHA256SUMS.txt`。
 
 ## 许可证
 

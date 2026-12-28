@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检测 ui/package.json 是否就绪
+        id: detect
+        run: |
+          if [ -f ui/package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: 安装依赖
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npm ci
+
+      - name: 前端检查（typecheck + vitest + i18n + stylelint + 硬编码色门禁）
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npm run check
+
+      - name: 设计阶段提示
+        if: steps.detect.outputs.present == 'false'
+        run: echo "ui/ 尚未迁入（设计阶段），跳过前端检查。"
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 样式契约检查（禁止平台条件分支 / 平台显示名硬编码 / 平台 CSS 选择器）
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ ! -d ui/src ]; then echo "ui/ 尚未迁入，跳过"; exit 0; fi
+          fail=0
+          if grep -rnE "platform\s*===?\s*['\"](windows|linux|fnos|android|macos|ios)['\"]" ui/src --include='*.vue' --include='*.ts' --include='*.tsx' --exclude='runtime.ts'; then
+            echo "::error::ui/src 出现平台条件分支（功能显隐请用 capabilities）"; fail=1
+          fi
+          if grep -rnE "Clash (Dev|Beta|Win|And|Linux|FnOS)" ui/src --include='*.vue' --include='*.ts'; then
+            echo "::error::ui/src 出现平台显示名硬编码（显示名只来自打包元数据）"; fail=1
+          fi
+          if grep -rnE "(body\.(windows|android|linux|macos|ios)|\.is-(windows|android|linux|macos|ios))" ui/src; then
+            echo "::error::ui/src 出现平台 CSS 选择器"; fail=1
+          fi
+          exit $fail
