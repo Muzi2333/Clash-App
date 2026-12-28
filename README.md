@@ -1,0 +1,50 @@
+# Clash-App
+
+**Clash 多平台客户端外壳** —— 以 [Clash-Core](https://github.com/Muzi2333/Clash-Core) 为唯一业务核心，为各平台做「系统能力对接 + 打包发布」的特化层；所有平台共用同一份 Vue 3 SPA 界面，保证 UI 与交互完全一致。
+
+> 状态：**设计阶段**（v0.1 骨架待迁移）。本仓库当前包含设计文档与许可证，源实现源自上游 [chenpingonline/Clash-Manager](https://github.com/chenpingonline/Clash-Manager)（v1.7.4）与 [chenpingonline/Clash-for-fnos](https://github.com/chenpingonline/Clash-for-fnos)。
+
+## 定位
+
+| 项目 | 职责 |
+|---|---|
+| [Clash-Core](https://github.com/Muzi2333/Clash-Core) | 无 UI 能力平台：业务内核 + 平台 SPI + 特权 Helper + `/api/v1` 接口 |
+| **Clash-App**（本仓库） | 多平台外壳：统一 UI、系统对接、打包发布（Windows / Linux / fnOS / Android / macOS / iOS） |
+
+## 平台现状
+
+| 平台 | 壳技术 | 状态 |
+|---|---|---|
+| Windows | Tauri（WebView2，常驻） | 已在 `Clash-Win` 验证（TUN / 系统代理 / UAC / 自启 / 内核更新 / 深链 / 托盘） |
+| Linux | GTK4 + WebKitGTK | 规划 |
+| fnOS | FPK 包 + Web 服务 | 已在 `Clash-for-fnos` 验证（生命周期、旁路由、应用中心更新） |
+| Android | Kotlin + 系统 WebView + VpnService | 规划（需 PoC：fd 注入 or 本地端口方案） |
+| macOS | Swift + WKWebView + NE | 规划 |
+| iOS | Swift + WKWebView + NE 扩展 | 规划（库模式，受扩展内存限制） |
+
+## 设计文档
+
+| 文档 | 内容 |
+|---|---|
+| [docs/00-总览与路线图.md](docs/00-总览与路线图.md) | 两个项目的关系、现有三仓库源码去向、五条设计原则、Phase 0–7 路线图 |
+| [docs/02-Clash-App-设计文档.md](docs/02-Clash-App-设计文档.md) | 多平台外壳与平台特化设计：共享 SPA、各端壳、职责边界、打包 |
+| [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
+
+核心平台设计见 [Clash-Core docs/01](https://github.com/Muzi2333/Clash-Core/blob/main/docs/01-Clash-Core-%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3.md)。
+
+## 核心约束
+
+- **唯一 UI 源**：`ui/` 是全部平台界面的唯一来源，壳层禁止写平台 CSS、禁止覆盖样式。
+- **能力驱动**：前端只读 `/api/v1/runtime` 的 `capabilities` 决定功能显隐，不写 `if (isAndroid)` 一类平台分支。
+- **壳只做三件事**：拉起 Core、注入系统能力、打包签名分发。业务逻辑一律回到 Core。
+- **`core.lock` 锁版本**：壳按锁定的 Core 版本构建，避免 UI 与核心契约漂移。
+
+## 许可证
+
+[GPL-3.0](LICENSE)。Mihomo 内核与其他第三方组件遵循各自许可证。
+
+## 致谢
+
+- [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) — Mihomo Core
+- [chenpingonline/Clash-Manager](https://github.com/chenpingonline/Clash-Manager) — 公共 Vue / Go 实现与设计基础
+- [chenpingonline/Clash-for-fnos](https://github.com/chenpingonline/Clash-for-fnos) — fnOS 宿主集成

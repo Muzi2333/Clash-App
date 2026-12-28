@@ -1,0 +1,35 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+bin/
+
+# Rust / Tauri
+src-tauri/target/
+*.exe
+*.msi
+*.pdb
+
+# Android
+.gradle/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Apple
+derived-data/
+*.xcarchive
+*.ipa
+
+# 本地数据与日志
+data/
+var/
+etc/
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
