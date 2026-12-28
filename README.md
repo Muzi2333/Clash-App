@@ -15,14 +15,16 @@
 
 ## 平台现状
 
-| 平台 | 壳技术 | 状态 |
-|---|---|---|
-| Windows | Tauri（WebView2，常驻） | 已在 `Clash-Win` 验证（TUN / 系统代理 / UAC / 自启 / 内核更新 / 深链 / 托盘） |
-| Linux | GTK4 + WebKitGTK | 规划 |
-| fnOS | FPK 包 + Web 服务 | 已在 `Clash-for-fnos` 验证（生命周期、旁路由、应用中心更新） |
-| Android | Kotlin + 系统 WebView + VpnService | 规划（需 PoC：fd 注入 or 本地端口方案） |
-| macOS | Swift + WKWebView + NE | 规划 |
-| iOS | Swift + WKWebView + NE 扩展 | 规划（库模式，受扩展内存限制） |
+| 平台 | 壳技术 | 交付顺序 | 状态 |
+|---|---|---|---|
+| Windows | Tauri（WebView2，常驻） | **P1（先做）** | 已在 `Clash-Win` 验证（TUN / 系统代理 / UAC / 自启 / 内核更新 / 深链 / 托盘） |
+| Android | Kotlin + 系统 WebView + VpnService | P2 | 规划（需 PoC：fd 注入 or 本地端口方案） |
+| fnOS | FPK 包 + Web 服务 | P3 | 已在 `Clash-for-fnos` 验证（生命周期、旁路由、应用中心更新） |
+| Linux | GTK4 + WebKitGTK | P4 | 规划 |
+| macOS | Swift + WKWebView + NE | 暂缓 | 规划 |
+| iOS | Swift + WKWebView + NE 扩展 | 暂缓 | 规划（库模式，受扩展内存限制） |
+
+> 交付顺序为强制门控：一个平台经用户实地测验通过后，才启动下一个平台（见 `docs/05-实施计划与里程碑.md` §2）。
 
 ## 设计文档
 
@@ -33,6 +35,7 @@
 | [docs/02-Clash-App-设计文档.md](docs/02-Clash-App-设计文档.md) | 多平台外壳与平台特化设计：共享 SPA、各端壳、职责边界、打包 |
 | [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录：`platforms/<os>/`）、品牌显示名、纯 CI 构建、Actions 骨架 |
+| [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控、每平台 DoD 与用户测验清单、P1 Windows WBS（W1–W7） |
 
 ## 核心约束
 
