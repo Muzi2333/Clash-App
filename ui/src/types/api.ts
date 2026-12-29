@@ -34,6 +34,11 @@ export interface SystemStatus {
   configPath?: string
   managedMixedPort?: number
   canRestartService?: boolean
+  running?: boolean
+  managedRunning?: boolean
+  controllerMismatch?: boolean
+  controllerMismatchMessage?: string
+  portConflict?: string
   bootstrap?: CoreBootstrap
   coreAvailability?: {
     external?: CoreAvailabilityItem

@@ -7,8 +7,10 @@ import { useOperationProgress } from '@/composables/useOperationProgress'
 import { api, errorMessage, jsonRequest } from '@/services/api'
 import type { NetworkSettingsResponse } from '@/types/api'
 import { portConflict } from '@/services/port-conflict'
+import { runtime } from '@/services/runtime'
 import { notify } from '@/services/toast'
 const operation = useOperationProgress()
+const isWindows = computed(() => runtime.value.platform === 'windows')
 const operationMessage = operation.message
 
 const props = defineProps<{ error: string; managed?: boolean }>()
@@ -70,11 +72,19 @@ async function savePort(start: boolean) {
   finally { busy.value = false }
 }
 const conflict = computed(() => portConflict(props.error))
-const steps = computed(() => conflict.value ? [
-  { title: '1. 查找占用进程', command: conflict.value.command, note: '在 NAS 的 SSH 终端执行，查看输出中的进程名和 pid=数字。' },
-  { title: '2. 核对进程用途', command: 'ps -p PID -o pid,ppid,user,args', note: '将命令中的 PID 替换为上一步查到的进程号，确认它是可以停止的服务。' },
-  { title: '3. 停止已确认的进程', command: 'sudo kill -TERM PID', note: '同样替换 PID。等待几秒，再执行第一条命令，确认端口已释放，然后点击“重新检测”或“启动内核”。' },
-] : [])
+const steps = computed(() => {
+  if (!conflict.value) return []
+  if (isWindows.value) return [
+    { title: '1. 查找占用进程', command: `netstat -ano | findstr :${conflict.value.port}`, note: '在 PowerShell 中执行，输出最后一列是进程 PID。' },
+    { title: '2. 核对进程用途', command: 'tasklist /FI "PID eq <PID>"', note: '将 <PID> 替换为上一步的进程号，确认占用端口的是旧版客户端或其他可退出的程序。' },
+    { title: '3. 退出占用程序并重试', command: '', note: '通过原程序退出旧版客户端后，点击「重新检测并启用」；也可点击「修改端口」让本应用使用其他端口。' },
+  ]
+  return [
+    { title: '1. 查找占用进程', command: conflict.value.command, note: '在 NAS 的 SSH 终端执行，查看输出中的进程名和 pid=数字。' },
+    { title: '2. 核对进程用途', command: 'ps -p PID -o pid,ppid,user,args', note: '将命令中的 PID 替换为上一步查到的进程号，确认它是可以停止的服务。' },
+    { title: '3. 停止已确认的进程', command: 'sudo kill -TERM PID', note: '同样替换 PID。等待几秒，再执行第一条命令，确认端口已释放，然后点击“重新检测”或“启动内核”。' },
+  ]
+})
 async function copy(command: string) {
   try { await navigator.clipboard.writeText(command); notify('命令已复制；含 PID 的命令请先替换进程号') }
   catch { notify('无法自动复制，请选中命令手动复制', true) }
@@ -84,17 +94,21 @@ async function copy(command: string) {
 <template>
   <section v-if="conflict" class="port-conflict-help" :aria-label="t('端口占用解决方法')">
     <h3>{{ t(conflict.port) }} / {{ t(conflict.protocol.toUpperCase()) }} {{ t("端口被占用") }}</h3>
-    <p class="hint">{{ t("可直接修改托管 Core 的启动端口，保留原有服务。保存时备份并校验配置，启动后自动验证连接。") }}</p>
+    <p v-if="isWindows" class="hint">{{ t("托管内核无法启动，当前连接的可能是旧版客户端的 Mihomo。请退出旧版客户端后点击「重新检测并启用」，或修改本应用启动端口。") }}</p>
+    <p v-else class="hint">{{ t("可直接修改托管 Core 的启动端口，保留原有服务。保存时备份并校验配置，启动后自动验证连接。") }}</p>
     <button v-if="managed" type="button" @click="editPort">{{ t("修改端口") }}</button>
     <p v-else class="hint">{{ t("外部 Core 请通过原服务修改配置，或在 Core 设置中切换为托管模式。") }}</p>
-    <details><summary>{{ t("高级排查（SSH 命令）") }}</summary>
+    <details><summary>{{ t(isWindows ? '排查占用进程（Windows）' : '高级排查（SSH 命令）') }}</summary>
     <div v-for="step in steps" :key="step.title" class="port-conflict-step">
       <strong>{{ t(step.title) }}</strong><p class="hint">{{ t(step.note) }}</p>
-      <div class="port-conflict-command"><code>{{ t(step.command) }}</code><button class="ghost small" type="button" :aria-label="t(`复制${step.title.slice(3)}命令`)" @click="copy(step.command)">{{ t("复制") }}</button></div>
+      <div v-if="step.command" class="port-conflict-command"><code>{{ t(step.command) }}</code><button class="ghost small" type="button" :aria-label="t(`复制${step.title.slice(3)}命令`)" @click="copy(step.command)">{{ t("复制") }}</button></div>
     </div>
-    <p class="hint">{{ t("如果占用者是 Docker 容器，请在飞牛 Docker 页面停止对应容器或修改端口映射，不要直接结束 docker-proxy。受服务管理器控制的进程可能自动重启，应通过原服务停止。") }}</p>
-    <details><summary>{{ t("进程仍未退出时") }}</summary><p class="hint">{{ t("先重新查询并核对 PID，确认仍是同一进程后才强制结束；强制结束不会执行正常清理。") }}</p><div class="port-conflict-command"><code>sudo kill -KILL PID</code><button class="ghost small" type="button" :aria-label="t('复制强制结束命令')" @click="copy('sudo kill -KILL PID')">{{ t("复制") }}</button></div></details>
-    <details><summary>{{ t("系统没有 ss 命令时") }}</summary><p class="hint">{{ t("可用 netstat 查看监听列表，找到本地地址末尾为 :") }}{{ t(conflict.port) }} {{ t("的行及其 PID/程序名。") }}</p><div class="port-conflict-command"><code>sudo netstat -tulnp</code><button class="ghost small" type="button" :aria-label="t('复制备用排查命令')" @click="copy('sudo netstat -tulnp')">{{ t("复制") }}</button></div></details>
+    <template v-if="!isWindows">
+      <p class="hint">{{ t("如果占用者是 Docker 容器，请在飞牛 Docker 页面停止对应容器或修改端口映射，不要直接结束 docker-proxy。受服务管理器控制的进程可能自动重启，应通过原服务停止。") }}</p>
+      <details><summary>{{ t("进程仍未退出时") }}</summary><p class="hint">{{ t("先重新查询并核对 PID，确认仍是同一进程后才强制结束；强制结束不会执行正常清理。") }}</p><div class="port-conflict-command"><code>sudo kill -KILL PID</code><button class="ghost small" type="button" :aria-label="t('复制强制结束命令')" @click="copy('sudo kill -KILL PID')">{{ t("复制") }}</button></div></details>
+      <details><summary>{{ t("系统没有 ss 命令时") }}</summary><p class="hint">{{ t("可用 netstat 查看监听列表，找到本地地址末尾为 :") }}{{ t(conflict.port) }} {{ t("的行及其 PID/程序名。") }}</p><div class="port-conflict-command"><code>sudo netstat -tulnp</code><button class="ghost small" type="button" :aria-label="t('复制备用排查命令')" @click="copy('sudo netstat -tulnp')">{{ t("复制") }}</button></div></details>
+    </template>
+    <p v-else class="hint">{{ t("不要结束系统关键进程；若旧客户端由服务自动拉起，请从其设置中关闭开机自启或退出。") }}</p>
     </details>
     <BaseModal :open="dialog" :title="t('修改启动端口')" :closable="!busy" @close="dialog = false">
       <p class="hint">{{ t("Core 停止时也可修改两个启动端口。保存前统一检查冲突，启动时自动连接新的 Controller 地址。") }}</p>

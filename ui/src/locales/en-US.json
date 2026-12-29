@@ -2278,5 +2278,13 @@
   "如需导入 YAML，请先授权访问目录；也可以直接上传配置文件。": "To import YAML, authorize folder access first; you can also upload a config file directly.",
   "应用使用 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY 和 NO_PROXY 环境变量；修改主要对新启动的进程与新登录会话生效。": "The app uses the HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY environment variables; changes mainly affect newly started processes and new login sessions.",
   "应用版本信息": "App version information",
-  "打开 GitHub 仓库": "Open the GitHub repository"
+  "打开 GitHub 仓库": "Open the GitHub repository",
+  "排查占用进程（Windows）": "Find the process using the port (Windows)",
+  "在 PowerShell 中执行，输出最后一列是进程 PID。": "Run in PowerShell; the last column is the process PID.",
+  "将 <PID> 替换为上一步的进程号，确认占用端口的是旧版客户端或其他可退出的程序。": "Replace <PID> with the number from the previous step and confirm the port is held by the previous client or another disposable app.",
+  "3. 退出占用程序并重试": "3. Exit the blocking app and retry",
+  "通过原程序退出旧版客户端后，点击「重新检测并启用」；也可点击「修改端口」让本应用使用其他端口。": "Exit the previous client from its own UI, then click \"Re-check and enable\". You can also click \"Change port\" to use different ports.",
+  "托管内核无法启动，当前连接的可能是旧版客户端的 Mihomo。请退出旧版客户端后点击「重新检测并启用」，或修改本应用启动端口。": "The managed core cannot start; the connected controller may belong to the previous client. Exit the previous client and click \"Re-check and enable\", or change this app's startup ports.",
+  "不要结束系统关键进程；若旧客户端由服务自动拉起，请从其设置中关闭开机自启或退出。": "Do not terminate critical system processes; if the previous client is auto-started by a service, disable its autostart or exit it from its settings.",
+  "当前连接的 Controller 来自外部程序，不是本应用托管的内核；订阅配置与 TUN 以托管内核为准。请退出旧版客户端后点击「重新检测并启用」。": "The connected Controller belongs to an external program, not this app's managed core; subscriptions and TUN follow the managed core. Exit the previous client and click \"Re-check and enable\"."
 }

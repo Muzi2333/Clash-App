@@ -872,7 +872,8 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
               </div>
             <p class="hint">{{ t(coreLaunchHint) }}</p>
             <div v-if="coreModeError || system.bootstrap?.error" class="local-warning">{{ t(coreModeError || system.bootstrap?.error) }}</div>
-            <PortConflictHelp :managed="system.mode === 'managed'" @updated="load" :error="t(coreModeError || system.bootstrap?.error || '')" />
+            <div v-if="system.controllerMismatch" class="local-warning">{{ t(system.controllerMismatchMessage || '当前连接的 Controller 来自外部程序，不是本应用托管的内核；订阅配置与 TUN 以托管内核为准。请退出旧版客户端后点击「重新检测并启用」。') }}</div>
+            <PortConflictHelp :managed="system.mode === 'managed'" @updated="load" :error="t(coreModeError || system.bootstrap?.error || system.portConflict || '')" />
             <div class="core-startup-preference">
               <div class="setting-toggle">
                 <div class="field-label-row persist-selections-label"><label for="persist-selections"><strong>{{ t('重启 Core 后恢复策略组选择') }}</strong></label><HelpPopover :label="t('重启 Core 后恢复策略组选择')"><span>{{ t('恢复“代理节点”页面中仍然有效的手动策略组选择。') }}</span></HelpPopover></div>
