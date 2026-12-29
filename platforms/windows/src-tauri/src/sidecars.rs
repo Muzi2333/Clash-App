@@ -72,6 +72,45 @@ fn data_dirs() -> (PathBuf, PathBuf, PathBuf) {
     (etc, var, base)
 }
 
+/// 探测 Tauri 在不同构建/安装布局下的资源目录。
+///
+/// NSIS 安装后资源实际落在 `<install_dir>/_up_/resources/<sub>`，而
+/// `app.path().resource_dir()` 在不同版本下可能返回 `<install_dir>`、
+/// `<install_dir>/_up_` 或 `<install_dir>/_up_/resources`。以 marker 文件
+/// （`index.html` / `bundled-core.json`）为准逐个探测，避免静默落到 404。
+fn find_resource_dir(app: &AppHandle, sub: &str, marker: &str) -> Option<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        roots.push(dir);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            roots.push(dir.to_path_buf());
+        }
+    }
+    for root in roots {
+        for candidate in [
+            root.join(sub),
+            root.join("resources").join(sub),
+            root.join("_up_").join(sub),
+            root.join("_up_").join("resources").join(sub),
+        ] {
+            if candidate.join(marker).is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    // dev: CARGO_MANIFEST_DIR is platforms/windows/src-tauri; resources live beside it.
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("resources")
+        .join(sub);
+    if dev.join(marker).is_file() {
+        return Some(dev);
+    }
+    None
+}
+
 /// Copy the bundled Mihomo core archive + manifest from the app resources into
 /// the writable app data dir, where the Go helper's installBundled() looks for
 /// them on first launch. Skipped if the manifest is already staged.
@@ -81,30 +120,15 @@ fn stage_bundled_core(app: &AppHandle, app_dir: &PathBuf) {
     if target_meta.is_file() {
         return;
     }
-    let candidates = [
-        // dev: CARGO_MANIFEST_DIR is platforms/windows/src-tauri; resources live beside it.
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("resources")
-            .join("core"),
-        // bundle layouts
-        app.path()
-            .resource_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("core"),
-        app.path()
-            .resource_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("resources")
-            .join("core"),
-    ];
-    let source = candidates.iter().find(|p| p.join("bundled-core.json").is_file());
-    let Some(source) = source else { return };
+    let Some(source) = find_resource_dir(app, "core", "bundled-core.json") else {
+        eprintln!("[sidecars] bundled core resource not found");
+        return;
+    };
     if std::fs::create_dir_all(&target).is_err() {
         return;
     }
     let mut staged = 0;
-    if let Ok(entries) = std::fs::read_dir(source) {
+    if let Ok(entries) = std::fs::read_dir(&source) {
         for entry in entries.flatten() {
             let path = entry.path();
             if !path.is_file() {
@@ -126,28 +150,19 @@ fn stage_bundled_core(app: &AppHandle, app_dir: &PathBuf) {
 /// directory on every launch. Windows TUN needs wintun.dll beside mihomo.exe
 /// for LoadLibrary to resolve it.
 fn stage_wintun(app: &AppHandle, app_dir: &PathBuf) {
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let candidates = [
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("resources")
-            .join("core")
-            .join("wintun.dll"),
-        resource_dir.join("core").join("wintun.dll"),
-        resource_dir.join("resources").join("core").join("wintun.dll"),
-    ];
-    let Some(source) = candidates.iter().find(|p| p.is_file()) else {
+    let Some(source) = find_resource_dir(app, "core", "bundled-core.json")
+        .map(|dir| dir.join("wintun.dll")) else {
         return;
     };
+    if !source.is_file() {
+        return;
+    }
     let targets = [
         app_dir.join("core").join("wintun.dll"),
         app_dir.join("var").join("managed-core").join("wintun.dll"),
     ];
     for target in targets {
-        let needs_copy = match (std::fs::metadata(source), std::fs::metadata(&target)) {
+        let needs_copy = match (std::fs::metadata(&source), std::fs::metadata(&target)) {
             (Ok(src), Ok(dst)) => src.len() != dst.len(),
             _ => true,
         };
@@ -157,7 +172,7 @@ fn stage_wintun(app: &AppHandle, app_dir: &PathBuf) {
         if let Some(parent) = target.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Err(error) = std::fs::copy(source, &target) {
+        if let Err(error) = std::fs::copy(&source, &target) {
             eprintln!("[sidecars] failed to stage wintun.dll to {target:?}: {error}");
         }
     }
@@ -173,27 +188,17 @@ fn env_map(etc: &PathBuf, var: &PathBuf, app_dir: &PathBuf) -> HashMap<String, S
     env
 }
 
-fn resolve_public_dir(app: &AppHandle) -> PathBuf {
+fn resolve_public_dir(app: &AppHandle, app_dir: &PathBuf) -> PathBuf {
     // Clash-Core 的 legacy 网关优先使用 CORE_PUBLIC_DIR 作为静态资源根目录。
-    // dev: ui/dist staged into platforms/windows/resources/public by build script.
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .unwrap_or_else(|_| PathBuf::from("."));
-    let candidates = [
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("resources")
-            .join("public"),
-        // bundle layouts (resources glob may or may not preserve the folder name)
-        resource_dir.join("resources").join("public"),
-        resource_dir.join("public"),
-    ];
-    candidates
-        .iter()
-        .find(|p| p.join("index.html").is_file())
-        .cloned()
-        .unwrap_or_else(|| candidates[0].clone())
+    // NSIS 安装后 index.html 位于 <install_dir>/_up_/resources/public，
+    // 必须与 dev / 其他 bundle 布局一并探测，否则 WebView 会落到 404 JSON。
+    match find_resource_dir(app, "public", "index.html") {
+        Some(dir) => dir,
+        None => {
+            eprintln!("[sidecars] FATAL: UI 静态资源目录未找到（index.html），WebView 将返回 404");
+            app_dir.join("public")
+        }
+    }
 }
 
 /// Spawn both `clash-core` roles via the Tauri shell plugin. The sidecar is
@@ -221,7 +226,7 @@ pub fn spawn_sidecars(app: &AppHandle) -> tauri::Result<Sidecars> {
     tauri::async_runtime::spawn(async move { drain_events(helper_rx, "helper").await });
 
     // --- web：非特权角色，回环 TCP 127.0.0.1:17890 ---
-    let public_dir = resolve_public_dir(app);
+    let public_dir = resolve_public_dir(app, &app_dir);
     eprintln!(
         "[sidecars] CORE_PUBLIC_DIR={:?} exists={}",
         public_dir,
