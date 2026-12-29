@@ -2,7 +2,7 @@
 
 **Clash 多平台客户端外壳** —— 以 [Clash-Core](https://github.com/Muzi2333/Clash-Core) 为唯一业务核心，为各平台做「系统能力对接 + 打包发布」的特化层；所有平台共用同一份 Vue 3 SPA 界面，保证 UI 与交互完全一致。
 
-> 状态：**设计阶段**（v0.1 骨架待迁移）。本仓库当前包含设计文档与许可证。
+> 状态：**W4 A0 完成**（共享 SPA 已迁入 `ui/`，改为 capability 驱动）。本仓库当前包含设计文档、共享前端 `ui/`、`CHANGELOG.md` 与许可证；各平台壳按 `docs/05` 门控顺序迁入（W5 Windows 壳收编待开始）。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -36,6 +36,19 @@
 | [docs/03-UI统一样式保障方案.md](docs/03-UI统一样式保障方案.md) | 所有平台统一样式的四道闸门：唯一 UI 源、引擎统一、样式契约、双引擎视觉回归 |
 | [docs/04-命名与构建发布规范.md](docs/04-命名与构建发布规范.md) | 仓库形态（双仓 + 平台分目录：`platforms/<os>/`）、品牌显示名、纯 CI 构建、Actions 骨架 |
 | [docs/05-实施计划与里程碑.md](docs/05-实施计划与里程碑.md) | 平台交付顺序与门控、每平台 DoD 与用户测验清单、P1 Windows WBS（W1–W7） |
+
+## 目录结构
+
+```
+ui/                 共享 SPA 唯一 UI 源（Vue 3 + TypeScript + Vite）
+  src/services/runtime.ts   唯一平台适配层：capabilities 驱动 + 文案适配
+  src/locales/              中英词表（zh 值等于键；npm run i18n:check 校验）
+  scripts/                  检查脚本（Node 版本、i18n 键集与源码覆盖）
+docs/               设计文档 00–05（与 Clash-Core 同步）
+CHANGELOG.md        更新日志（ChangelogModal 内嵌展示）
+```
+
+前端检查：`cd ui && npm run check`（i18n:check + vue-tsc + vitest + vite build）；契约门禁由 `.github/workflows/ci.yml` 的 `contracts` 任务执行（禁止平台条件分支 / 平台显示名硬编码 / 平台 CSS 选择器）。
 
 ## 核心约束
 
