@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import { bucketTrafficSamples, compactUTCOffset, formatQuotaPercent, isManualProxyGroup, listeningPorts, memorySample, orderedProxyGroups, profileSource, resolveFinalNode, stabilizeTrafficScale, subscriptionQuota, trafficCurveSegments, trafficSampleIndexAtTime, trafficScaleMaximum, trafficTooltipLeft } from './dashboard'
+
+describe('dashboard presentation data', () => {
+  it('resolves nested group selections to the final proxy node', () => {
+    const proxies = {
+      节点选择: { type: 'Selector', all: ['自动选择', 'HK 01'], now: '自动选择' },
+      自动选择: { type: 'URLTest', all: ['HK 01', 'JP 02'], now: 'HK 01' },
+      'HK 01': { type: 'Shadowsocks' },
+      故障转移: { type: 'Fallback', all: ['HK 01'], now: '故障转移' },
+    }
+    expect(resolveFinalNode(proxies, '自动选择')).toEqual({ name: 'HK 01', chain: ['自动选择', 'HK 01'] })
+    expect(resolveFinalNode(proxies, 'HK 01')).toEqual({ name: 'HK 01', chain: ['HK 01'] })
+    expect(resolveFinalNode(proxies, '')).toEqual({ name: '', chain: [] })
+    expect(resolveFinalNode(proxies, '缺失')).toEqual({ name: '缺失', chain: ['缺失'] })
+    // Self-referencing groups stop instead of looping forever.
+    expect(resolveFinalNode(proxies, '故障转移').name).toBe('故障转移')
+  })
+
+  it('reapplies manual groups without pinning automatic groups on reopening', () => {
+    expect(isManualProxyGroup({ type: 'Selector', all: ['Automatic'], now: 'Automatic' })).toBe(true)
+    for (const type of ['URLTest', 'Fallback', 'LoadBalance', 'Direct', '']) expect(isManualProxyGroup({ type, now: 'A' })).toBe(false)
+  })
+  it('keeps Mihomo group order before remaining groups', () => {
+    const groups = orderedProxyGroups({
+      groupOrder: ['节点选择'],
+      proxies: {
+        自动选择: { all: ['A'], now: 'A' },
+        节点选择: { all: ['B'], now: 'B' },
+        A: { type: 'ss' },
+      },
+    })
+    expect(groups.map(item => item.name)).toEqual(['节点选择', '自动选择'])
+  })
+
+  it('shows every active listening port without assuming mixed-port', () => {
+    expect(listeningPorts({ port: 7890, 'socks-port': 7891, 'mixed-port': 0, 'redir-port': 7892 })).toEqual([
+      'HTTP 7890', 'SOCKS5 7891', 'Redir 7892',
+    ])
+    expect(listeningPorts({})).toEqual([])
+  })
+
+  it('normalizes subscription source, quota and UTC offset', () => {
+    const profile = { id: '1', name: 'DASHO', type: 'remote', url: 'https://dasho.example/path', subscriptionInfo: { upload: 10, download: 20, total: 100 } }
+    expect(profileSource(profile)).toBe('dasho.example')
+    expect(subscriptionQuota(profile)).toEqual({ used: 30, remaining: 70, total: 100, percent: 30 })
+    expect(compactUTCOffset('+08:00')).toBe('UTC+8')
+    expect(formatQuotaPercent(0.0098)).toBe('<0.1%')
+    expect(formatQuotaPercent(12.84)).toBe('12.8%')
+  })
+
+  it('accepts only positive Mihomo memory samples', () => {
+    expect(memorySample({ inuse: 66_270_003 })).toBe(66_270_003)
+    expect(memorySample({ inuse: 0 })).toBeNull()
+    expect(memorySample({ inuse: 'invalid' })).toBeNull()
+    expect(memorySample(null)).toBeNull()
+  })
+
+  it('raises the traffic chart scale with the largest visible sample', () => {
+    expect(trafficScaleMaximum([623, 3200])).toBe(5000)
+    expect(trafficScaleMaximum([623, 12_000])).toBe(20_000)
+    expect(trafficScaleMaximum([])).toBe(2000)
+  })
+
+  it('folds traffic into absolute time buckets that do not change when new samples arrive', () => {
+    expect(bucketTrafficSamples([
+      { time: 1100, up: 10, down: 20 },
+      { time: 1400, up: 30, down: 40 },
+      { time: 2100, up: 50, down: 60 },
+    ], 1000)).toEqual([
+      { time: 1000, up: 20, down: 30 },
+      { time: 2000, up: 50, down: 60 },
+    ])
+
+    const source = Array.from({ length: 600 }, (_, index) => ({
+      time: index * 1000,
+      up: index,
+      down: index * 2,
+    }))
+    const bucketed = bucketTrafficSamples(source, 2000)
+    const appended = bucketTrafficSamples([...source, { time: 600_000, up: 600, down: 1200 }], 2000)
+    expect(bucketed).toHaveLength(300)
+    expect(bucketed[0]).toEqual({ time: 0, up: 0.5, down: 1 })
+    expect(bucketed[299]).toEqual({ time: 598000, up: 598.5, down: 1197 })
+    expect(appended.slice(0, 300)).toEqual(bucketed)
+  })
+
+  it('selects the nearest traffic point by real time and keeps its tooltip inside the chart', () => {
+    const samples = [0, 1000, 4000, 5000].map(time => ({ time, up: 0, down: 0 }))
+    expect(trafficSampleIndexAtTime(samples, -100)).toBe(0)
+    expect(trafficSampleIndexAtTime(samples, 2800)).toBe(2)
+    expect(trafficSampleIndexAtTime(samples, 9000)).toBe(3)
+    expect(trafficTooltipLeft(120, 600)).toBe(130)
+    expect(trafficTooltipLeft(570, 600)).toBe(418)
+    expect(trafficTooltipLeft(20, 160)).toBe(8)
+  })
+
+  it('keeps a steady slope straight instead of flattening at every sample', () => {
+    const segments = trafficCurveSegments([{ x: 0, y: 0 }, { x: 3, y: 6 }, { x: 6, y: 12 }])
+    expect(segments[0]).toEqual({ control1: { x: 1, y: 2 }, control2: { x: 2, y: 4 }, end: { x: 3, y: 6 } })
+    expect(segments[1]).toEqual({ control1: { x: 4, y: 8 }, control2: { x: 5, y: 10 }, end: { x: 6, y: 12 } })
+  })
+
+  it('preserves samples, continuous slopes and bounds across peaks and uneven spacing', () => {
+    const points = [{ x: 0, y: 0 }, { x: 1, y: 10 }, { x: 7, y: 12 }, { x: 8, y: 2 }, { x: 11, y: 2 }, { x: 12, y: 20 }]
+    const segments = trafficCurveSegments(points)
+    segments.forEach((segment, index) => {
+      const start = points[index]!, end = points[index + 1]!
+      expect(segment.end).toEqual(end)
+      for (let step = 0; step <= 100; step++) {
+        const t = step / 100, u = 1 - t
+        const y = u ** 3 * start.y + 3 * u ** 2 * t * segment.control1.y + 3 * u * t ** 2 * segment.control2.y + t ** 3 * end.y
+        expect(y).toBeGreaterThanOrEqual(Math.min(start.y, end.y) - 1e-9)
+        expect(y).toBeLessThanOrEqual(Math.max(start.y, end.y) + 1e-9)
+      }
+      const next = segments[index + 1]
+      if (next) expect((end.y - segment.control2.y) / (end.x - segment.control2.x)).toBeCloseTo((next.control1.y - end.y) / (next.control1.x - end.x))
+    })
+    expect(trafficCurveSegments([])).toEqual([])
+    expect(trafficCurveSegments([{ x: 0, y: 1 }])).toEqual([])
+  })
+
+  it('expands the traffic scale immediately but delays a large shrink', () => {
+    expect(stabilizeTrafficScale({ maximum: 20_000, lowSince: null }, 50_000, 1000)).toEqual({ maximum: 50_000, lowSince: null })
+    expect(stabilizeTrafficScale({ maximum: 50_000, lowSince: null }, 20_000, 1000)).toEqual({ maximum: 50_000, lowSince: 1000 })
+    expect(stabilizeTrafficScale({ maximum: 50_000, lowSince: 1000 }, 20_000, 30_999)).toEqual({ maximum: 50_000, lowSince: 1000 })
+    expect(stabilizeTrafficScale({ maximum: 50_000, lowSince: 1000 }, 20_000, 31_000)).toEqual({ maximum: 20_000, lowSince: null })
+    expect(stabilizeTrafficScale({ maximum: 50_000, lowSince: 1000 }, 30_000, 2000)).toEqual({ maximum: 50_000, lowSince: null })
+  })
+})
