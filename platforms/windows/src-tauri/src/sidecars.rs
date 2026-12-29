@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -37,18 +37,50 @@ fn random_token() -> String {
 
 /// Handles to both spawned clash-core processes. Kept in Tauri managed state so
 /// they live for the whole app lifetime and are terminated on exit.
+///
+/// 退出清理不能只依赖 `Drop`：Tauri 2 的 `app.exit()` / `run()` 最终走
+/// `std::process::exit`，托管状态的析构不会执行，sidecar 会变成孤儿进程
+/// （只能在下次启动时由 `stale_cleanup` 事后清理）。因此提供显式
+/// `shutdown()`，由托盘退出与 `RunEvent::Exit` 调用，`Drop` 仅作兜底。
 pub struct Sidecars {
     pub helper: Option<CommandChild>,
     pub web: Option<CommandChild>,
 }
 
+/// 托管状态是 `tauri::State<Sidecars>`（只有共享借用），内部可变性用 Mutex。
+pub struct SidecarState(pub Mutex<Sidecars>);
+
+impl Sidecars {
+    /// 显式终止两个 sidecar，幂等且可重复调用（`Option::take` 保证只杀一次）。
+    pub fn shutdown(&mut self) {
+        for (label, child) in [
+            ("web", self.web.take()),
+            ("helper", self.helper.take()),
+        ] {
+            if let Some(child) = child {
+                let pid = child.pid();
+                if let Err(error) = child.kill() {
+                    eprintln!("[sidecars] failed to terminate {label} (pid {pid}): {error}");
+                } else {
+                    eprintln!("[sidecars] terminated {label} (pid {pid})");
+                }
+            }
+        }
+    }
+}
+
 impl Drop for Sidecars {
     fn drop(&mut self) {
-        if let Some(child) = self.helper.take() {
-            let _ = child.kill();
-        }
-        if let Some(child) = self.web.take() {
-            let _ = child.kill();
+        self.shutdown();
+    }
+}
+
+/// 按托管状态显式清理 sidecar；state 不存在（例如 setup 失败）时忽略。
+/// 先停 web 再停 helper：helper 负责优雅停止托管 Mihomo 并释放 wintun。
+pub fn shutdown_all(app: &AppHandle) {
+    if let Some(state) = app.try_state::<SidecarState>() {
+        if let Ok(mut sidecars) = state.0.lock() {
+            sidecars.shutdown();
         }
     }
 }

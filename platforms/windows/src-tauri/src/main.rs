@@ -9,7 +9,7 @@ mod updater;
 
 use tauri::Manager;
 
-use sidecars::{spawn_sidecars, wait_for_web, Sidecars};
+use sidecars::{spawn_sidecars, wait_for_web, SidecarState};
 
 fn main() {
     tauri::Builder::default()
@@ -38,8 +38,8 @@ fn main() {
             stale_cleanup::cleanup_stale_sidecars();
 
             // Spawn the elevated helper and the unprivileged web service.
-            let sidecars: Sidecars = spawn_sidecars(app.handle())?;
-            app.manage(sidecars);
+            let sidecars = spawn_sidecars(app.handle())?;
+            app.manage(SidecarState(std::sync::Mutex::new(sidecars)));
 
             // Wait until the local web service answers before showing the window,
             // so the WebView never lands on a connection-refused page.
@@ -63,6 +63,13 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("failed to run Clash");
+        .build(tauri::generate_context!())
+        .expect("failed to build Clash")
+        .run(|app, event| {
+            // 退出兜底：无论从托盘、系统注销还是其它路径退出，都在事件循环
+            // 结束前显式终止 sidecar（RunEvent::Exit 时托管状态尚未释放）。
+            if let tauri::RunEvent::Exit = event {
+                sidecars::shutdown_all(app);
+            }
+        });
 }

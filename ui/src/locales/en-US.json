@@ -2304,5 +2304,6 @@
   "已更换冲突端口并启动托管内核": "Conflicting ports reassigned and managed core started",
   "已应用启动策略": "Startup strategy applied",
   "Controller API": "Controller API",
-  "DNS 监听": "DNS listener"
+  "DNS 监听": "DNS listener",
+  "以下监听端口被其他程序占用，可在退出占用程序后重试，或自动更换端口。": "The listeners below are held by other programs. Exit them and retry, or reassign conflicting ports."
 }

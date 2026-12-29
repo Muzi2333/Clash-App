@@ -13,7 +13,13 @@ const busy = ref('')
 
 const isExternal = computed(() => report.value?.effectiveMode === 'external')
 const show = computed(() => Boolean(report.value) && (isExternal.value || (report.value?.conflicts.length ?? 0) > 0))
-const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release') ?? [])
+// replace / wait-release 是第二阶段能力；attach-external 在独立部署（Windows 桌面 /
+// Linux / Docker）会被后端以 409 拒绝，这里与后端保持一致，不渲染必然失败的按钮。
+const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release' && option !== 'attach-external') ?? [])
+
+const hint = computed(() => isExternal.value
+  ? '订阅编辑、配置切换与 TUN 以本应用托管内核为准；请退出旧版客户端，或只读查看当前节点。'
+  : '以下监听端口被其他程序占用，可在退出占用程序后重试，或自动更换端口。')
 
 function optionLabel(option: string): string {
   switch (option) {
@@ -67,7 +73,7 @@ watch(() => props.refreshToken, load)
   <section v-if="show && report" class="preflight-banner" role="status">
     <div class="preflight-head">
       <strong>{{ t(isExternal ? '当前连接外部内核（只读模式）' : '检测到端口冲突') }}</strong>
-      <span class="hint">{{ t(isExternal ? '订阅编辑、配置切换与 TUN 以本应用托管内核为准；请退出旧版客户端，或只读查看当前节点。' : '以下监听端口被其他程序占用，可选择连接现有内核、退出旧客户端或自动更换端口。') }}</span>
+      <span class="hint">{{ t(hint) }}</span>
     </div>
     <ul v-if="report.conflicts.length" class="preflight-list">
       <li v-for="item in report.conflicts" :key="`${item.key}-${item.network}`">

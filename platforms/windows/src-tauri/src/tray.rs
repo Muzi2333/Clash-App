@@ -85,6 +85,9 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "quit" => {
                 // Release the wintun adapter before the helper is killed.
                 let _ = core_control::stop_core();
+                // app.exit() 最终走 std::process::exit，Drop 不会执行，
+                // 必须显式终止 helper/web 两个 sidecar，否则会残留孤儿 clash-core.exe。
+                crate::sidecars::shutdown_all(app);
                 app.exit(0);
             }
             _ => {}
