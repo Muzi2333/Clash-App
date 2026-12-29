@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <clipPath id="shape">
+      <path d="M124 32 L172 32 Q182 32 188 24 L204 6 Q210 -2 216 7 L248 54 Q256 66 264 54 L296 7 Q302 -2 308 6 L324 24 Q330 32 340 32 L388 32 C446 32 492 78 492 136 L492 388 C492 446 446 492 388 492 L124 492 C66 492 20 446 20 388 L20 136 C20 78 66 32 124 32 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- 双色扁平：深蓝底 + 纯白线，无渐变 -->
+  <g clip-path="url(#shape)">
+    <rect x="0" y="0" width="512" height="512" fill="#1348B8"/>
+  </g>
+
+  <circle cx="256" cy="286" r="94" fill="none" stroke="#FFFFFF" stroke-width="22"/>
+  <g transform="rotate(-26 256 286)">
+    <ellipse cx="256" cy="286" rx="184" ry="128" fill="none" stroke="#FFFFFF" stroke-width="22"/>
+  </g>
+  <circle cx="420" cy="206" r="19" fill="#FFFFFF"/>
+</svg>
