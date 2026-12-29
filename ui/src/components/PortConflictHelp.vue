@@ -7,10 +7,10 @@ import { useOperationProgress } from '@/composables/useOperationProgress'
 import { api, errorMessage, jsonRequest } from '@/services/api'
 import type { NetworkSettingsResponse } from '@/types/api'
 import { portConflict } from '@/services/port-conflict'
-import { runtime } from '@/services/runtime'
+import { hostProxyStyle } from '@/services/runtime'
 import { notify } from '@/services/toast'
 const operation = useOperationProgress()
-const isWindows = computed(() => runtime.value.platform === 'windows')
+const isWindows = computed(() => hostProxyStyle.value === 'registry')
 const operationMessage = operation.message
 
 const props = defineProps<{ error: string; managed?: boolean }>()
