@@ -43,9 +43,7 @@ jobs:
 
   visual:
     runs-on: ubuntu-latest
-    # 基线目前由 Chromium-on-Windows 生成；Linux 渲染存在字体差异，
-    # 先以非阻塞方式收集 CI 差异，待基线在 CI 环境重生成后改为阻断。
-    continue-on-error: true
+    # 基线按平台分文件（<名>-win32.png / <名>-linux.png）：ubuntu 比对 linux 基线。
     steps:
       - uses: actions/checkout@v4
 

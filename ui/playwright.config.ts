@@ -5,7 +5,9 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests/visual',
   testMatch: '**/*.spec.ts',
-  snapshotPathTemplate: '{testDir}/__screenshots__/{arg}{ext}',
+  // 字体栅格化 Windows / Linux 不同，基线按平台分文件（<名>-<平台>.png）；
+  // CI 在 ubuntu 上比对 linux 基线，本机 Windows 比对 win32 基线。
+  snapshotPathTemplate: '{testDir}/__screenshots__/{arg}-{platform}{ext}',
   timeout: 120_000,
   expect: {
     toHaveScreenshot: { maxDiffPixelRatio: 0.005, animations: 'disabled', caret: 'hide' },
