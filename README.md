@@ -2,7 +2,7 @@
 
 **Clash 多平台客户端外壳** —— 以 [Clash-Core](https://github.com/Muzi2333/Clash-Core) 为唯一业务核心，为各平台做「系统能力对接 + 打包发布」的特化层；所有平台共用同一份 Vue 3 SPA 界面，保证 UI 与交互完全一致。
 
-> 状态：**W4 A0 完成**（共享 SPA 已迁入 `ui/`，改为 capability 驱动）。本仓库当前包含设计文档、共享前端 `ui/`、`CHANGELOG.md` 与许可证；各平台壳按 `docs/05` 门控顺序迁入（W5 Windows 壳收编待开始）。
+> 状态：**W4 A0 与 W5 A1 完成**（共享 SPA 已迁入 `ui/` 并改为 capability 驱动；Windows 壳已收编至 `platforms/windows`，sidecar 改为 `clash-core` 双角色）。本仓库当前包含设计文档、`ui/`、`platforms/windows/`、`build/`、`CHANGELOG.md` 与许可证；其余平台壳按 `docs/05` 门控顺序迁入。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -17,7 +17,7 @@
 
 | 平台 | 壳技术 | 交付顺序 | 状态 |
 |---|---|---|---|
-| Windows | Tauri（WebView2，常驻） | **P1（先做）** | 已在 `Clash-Win` 验证（TUN / 系统代理 / UAC / 自启 / 内核更新 / 深链 / 托盘） |
+| Windows | Tauri（WebView2，常驻） | **P1（先做）** | **W5 A1 已收编**：`platforms/windows/src-tauri` 拉起 `clash-core serve --role=web\|helper`，托盘/深链/自启/单实例/更新骨架沿用 Clash-Win |
 | Android | Kotlin + 系统 WebView + VpnService | P2 | 规划（需 PoC：fd 注入 or 本地端口方案） |
 | fnOS | FPK 包 + Web 服务 | P3 | 已在 `Clash-for-fnos` 验证（生命周期、旁路由、应用中心更新） |
 | Linux | GTK4 + WebKitGTK | P4 | 规划 |
@@ -40,13 +40,18 @@
 ## 目录结构
 
 ```
-ui/                 共享 SPA 唯一 UI 源（Vue 3 + TypeScript + Vite）
-  src/services/runtime.ts   唯一平台适配层：capabilities 驱动 + 文案适配
-  src/locales/              中英词表（zh 值等于键；npm run i18n:check 校验）
-  scripts/                  检查脚本（Node 版本、i18n 键集与源码覆盖）
-docs/               设计文档 00–05（与 Clash-Core 同步）
-CHANGELOG.md        更新日志（ChangelogModal 内嵌展示）
+ui/                        共享 SPA 唯一 UI 源（Vue 3 + TypeScript + Vite，含 294 项单测与视觉基线）
+  src/services/runtime.ts  唯一平台适配层：capabilities 驱动 + 文案适配
+  src/locales/             中英词表（zh 值等于键；npm run i18n:check 校验）
+  scripts/                 检查脚本（Node 版本、i18n 键集与源码覆盖、硬编码色基线）
+build/build-windows.sh     Windows 壳构建：UI → 资源暂存 → clash-core sidecar → Tauri
+platforms/windows/src-tauri/  Tauri 2 Rust 壳（sidecar 拉起 clash-core web/helper，托盘/深链/自启）
+platforms/windows/resources/  内核资产（bundled-core.json + wintun.dll；mihomo zip 按校验下载）
+docs/                      设计文档 00–05（与 Clash-Core 同步）
+CHANGELOG.md               更新日志（ChangelogModal 内嵌展示）
 ```
+
+Windows 壳构建：`bash build/build-windows.sh`（需 Go/Node/Rust；`TAURI_BUILD=1` 出 NSIS 安装包，W6 完善）。
 
 前端检查：`cd ui && npm run check`（i18n:check + vue-tsc + vitest + vite build）；契约门禁由 `.github/workflows/ci.yml` 的 `contracts` 任务执行（禁止平台条件分支 / 平台显示名硬编码 / 平台 CSS 选择器）。
 
