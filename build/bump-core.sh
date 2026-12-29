@@ -15,6 +15,9 @@ VERSION="${TAG#v}"
 BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
 TMP="$(mktemp -d)"
+# Git Bash on Windows returns a "C:\..." path from mktemp; normalize it so the
+# EXIT cleanup receives a POSIX path.
+if command -v cygpath >/dev/null 2>&1; then TMP="$(cygpath -u "$TMP")"; fi
 trap 'rm -rf "$TMP"' EXIT
 
 echo "==> 拉取 ${REPO} ${TAG} 的 SHA256SUMS.txt"
