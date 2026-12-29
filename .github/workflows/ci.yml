@@ -32,7 +32,7 @@ jobs:
         working-directory: ui
         run: npm ci
 
-      - name: 前端检查（typecheck + vitest + i18n + stylelint + 硬编码色门禁）
+      - name: 前端检查（i18n + typecheck + stylelint + 硬编码色门禁 + vitest + build）
         if: steps.detect.outputs.present == 'true'
         working-directory: ui
         run: npm run check
