@@ -2,7 +2,7 @@
 
 **Clash 多平台客户端外壳** —— 以 [Clash-Core](https://github.com/Muzi2333/Clash-Core) 为唯一业务核心，为各平台做「系统能力对接 + 打包发布」的特化层；所有平台共用同一份 Vue 3 SPA 界面，保证 UI 与交互完全一致。
 
-> 状态：**W4 A0 与 W5 A1 完成**（共享 SPA 已迁入 `ui/` 并改为 capability 驱动；Windows 壳已收编至 `platforms/windows`，sidecar 改为 `clash-core` 双角色）。本仓库当前包含设计文档、`ui/`、`platforms/windows/`、`build/`、`CHANGELOG.md` 与许可证；其余平台壳按 `docs/05` 门控顺序迁入。
+> 状态：**W4 A0、W5 A1 与 W6 完成**（共享 SPA 在 `ui/` 并改为 capability 驱动；Windows 壳在 `platforms/windows`，sidecar 为 `clash-core` 双角色；发布链已打通，可从 GitHub Release 下载 NSIS 安装包 `Clash-Setup-<ver>-win-x64.exe`）。本仓库包含设计文档、`ui/`、`platforms/windows/`、`build/`、`VERSION`、`CHANGELOG.md` 与许可证；其余平台壳按 `docs/05` 门控顺序迁入。
 >
 > **免责声明**：本项目是独立开源项目，与 Clash 原作者（Dreamacro）及 MetaCubeX 官方无关；上游致谢见文末。
 
@@ -44,14 +44,21 @@ ui/                        共享 SPA 唯一 UI 源（Vue 3 + TypeScript + Vite�
   src/services/runtime.ts  唯一平台适配层：capabilities 驱动 + 文案适配
   src/locales/             中英词表（zh 值等于键；npm run i18n:check 校验）
   scripts/                 检查脚本（Node 版本、i18n 键集与源码覆盖、硬编码色基线）
-build/build-windows.sh     Windows 壳构建：UI → 资源暂存 → clash-core sidecar → Tauri
+build/build-windows.sh      Windows 壳构建：UI → 资源暂存 → clash-core sidecar → Tauri NSIS
+build/bump-core.sh          生成 build/core.lock（从 Clash-Core Release 读 SHA256SUMS + tag commit）
+build/core.lock             锁定的 Clash-Core 版本、commit 与五平台产物 sha256
+VERSION                     App 独立版本（SemVer，如 0.1.0-dev）
 platforms/windows/src-tauri/  Tauri 2 Rust 壳（sidecar 拉起 clash-core web/helper，托盘/深链/自启）
 platforms/windows/resources/  内核资产（bundled-core.json + wintun.dll；mihomo zip 按校验下载）
-docs/                      设计文档 00–05（与 Clash-Core 同步）
-CHANGELOG.md               更新日志（ChangelogModal 内嵌展示）
+docs/                       设计文档 00–05（与 Clash-Core 同步）
+CHANGELOG.md                更新日志（ChangelogModal 内嵌展示）
 ```
 
-Windows 壳构建：`bash build/build-windows.sh`（需 Go/Node/Rust；`TAURI_BUILD=1` 出 NSIS 安装包，W6 完善）。
+## 构建与发布
+
+- 本地验证编译：`bash build/build-windows.sh`（需 Node/Rust；默认 `cargo build` 只验编译）。
+- 本地出安装包：`TAURI_BUILD=1 TAURI_CLI="npx --yes @tauri-apps/cli@2" TAURI_BUILD_ARGS="--bundles nsis" bash build/build-windows.sh`（需 Go 或用 `CORE_BIN` 指定现成 `clash-core.exe`）。
+- 发布（CI）：先 `bash build/bump-core.sh <core-tag>` 生成并提交 `build/core.lock`，再打 App tag `v<ver>`（或 `gh workflow run release.yml -f version=<ver>`）触发 `.github/workflows/release.yml`；Windows job 按 `core.lock` 下载并校验 Core 产物 → 构建 UI/资源 → Tauri NSIS → 产出 `Clash-Setup-<ver>-win-x64.exe` + `.sha256` + `SHA256SUMS.txt` 挂到 Release（版本含 `-` 自动标 prerelease）。
 
 前端检查：`cd ui && npm run check`（i18n:check + vue-tsc + vitest + vite build）；契约门禁由 `.github/workflows/ci.yml` 的 `contracts` 任务执行（禁止平台条件分支 / 平台显示名硬编码 / 平台 CSS 选择器）。
 
