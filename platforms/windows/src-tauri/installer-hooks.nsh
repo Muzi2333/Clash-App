@@ -14,15 +14,14 @@ ${StrStr}
 !macro NSIS_HOOK_PREINSTALL
 !macroend
 
-; 在 PREFINISHPAGE 阶段也刷新一次：此时桌面/开始菜单快捷方式均已创建（模板在
-; Section Install 末尾创建）且安装尚未结束，保证覆盖安装后立即看到新图标。
+; PREFINISHPAGE 展开在 MUI_PAGE_FINISH 定义处（页面定义阶段，非 Section 上下文），
+; 不能放 Call；真正的刷新统一在 POSTINSTALL（Section Install 末尾）执行。
 !macro NSIS_HOOK_PREFINISHPAGE
-  ; 覆盖安装时桌面快捷方式只会在完成页勾选时才创建；这里先保证它存在并指向新 exe。
-  Call EnsureClashDesktopShortcut
-  Call RefreshClashShortcuts
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; 覆盖安装时桌面快捷方式只会在完成页勾选时才创建；这里先保证它存在并指向新 exe。
+  Call EnsureClashDesktopShortcut
   Call RefreshClashShortcuts
 !macroend
 
