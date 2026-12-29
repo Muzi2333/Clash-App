@@ -116,7 +116,8 @@ jobs:
           OUT="$RUNNER_TEMP/clash-core-windows-amd64.exe"
           echo "downloading $URL"
           curl -fsSL --retry 3 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -o "$OUT" "$URL"
-          ACTUAL="$(sha256sum "$OUT" | awk '{print $1}')"
+          # Git Bash 的 sha256sum 在二进制模式下会在哈希前加反斜杠标记，需剥掉
+          ACTUAL="$(sha256sum "$OUT" | awk '{print $1}' | tr -d '\\' | tr 'A-F' 'a-f')"
           EXPECTED="$(printf '%s' "$CORE_SHA256" | tr 'A-F' 'a-f')"
           if [ "$ACTUAL" != "$EXPECTED" ]; then
             echo "::error::clash-core sha256 不匹配: expected=$EXPECTED actual=$ACTUAL"
