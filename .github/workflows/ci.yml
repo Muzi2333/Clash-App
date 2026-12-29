@@ -52,7 +52,10 @@ jobs:
           set -uo pipefail
           if [ ! -d ui/src ]; then echo "ui/ 尚未迁入，跳过"; exit 0; fi
           fail=0
-          if grep -rnE "platform\s*===?\s*['\"](windows|linux|fnos|android|macos|ios)['\"]" ui/src --include='*.vue' --include='*.ts' --include='*.tsx' --exclude='runtime.ts'; then
+          # 测试文件允许 mock 平台值（用于断言能力开关），业务源码一律走 capabilities。
+          if grep -rnE "platform\s*===?\s*['\"](windows|linux|fnos|android|macos|ios)['\"]" ui/src \
+            --include='*.vue' --include='*.ts' --include='*.tsx' \
+            --exclude='runtime.ts' --exclude='*.test.ts' --exclude='*.spec.ts'; then
             echo "::error::ui/src 出现平台条件分支（功能显隐请用 capabilities）"; fail=1
           fi
           if grep -rnE "Clash (Dev|Beta|Win|And|Linux|FnOS)" ui/src --include='*.vue' --include='*.ts'; then
