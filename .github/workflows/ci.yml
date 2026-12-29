@@ -88,6 +88,56 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  windows-shell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检测 Windows 壳是否就绪
+        id: detect
+        shell: bash
+        run: |
+          if [ -f platforms/windows/src-tauri/Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: 检出 Clash-Core（构建 clash-core sidecar）
+        if: steps.detect.outputs.present == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: Muzi2333/Clash-Core
+          path: .core-src
+
+      - uses: actions/setup-go@v5
+        if: steps.detect.outputs.present == 'true'
+        with:
+          go-version-file: .core-src/go.mod
+          cache: true
+          cache-dependency-path: .core-src/go.sum
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.present == 'true'
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.detect.outputs.present == 'true'
+        with:
+          workspaces: platforms/windows/src-tauri
+
+      - name: 构建 Windows 壳（UI + 资源暂存 + clash-core + cargo build）
+        if: steps.detect.outputs.present == 'true'
+        shell: bash
+        run: |
+          CORE_SRC="$GITHUB_WORKSPACE/.core-src" bash build/build-windows.sh
+
+      - name: 设计阶段提示
+        if: steps.detect.outputs.present == 'false'
+        run: echo "platforms/windows 尚未迁入，跳过。"
+
   contracts:
     runs-on: ubuntu-latest
     steps:

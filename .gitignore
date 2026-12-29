@@ -1,11 +1,15 @@
 # 依赖与构建产物
 node_modules/
 dist/
-build/
 bin/
 
-# Rust / Tauri
-src-tauri/target/
+# Rust / Tauri（Windows 壳）
+platforms/windows/src-tauri/target/
+platforms/windows/src-tauri/gen/
+platforms/windows/src-tauri/binaries/
+platforms/windows/src-tauri/.cargo/
+platforms/windows/resources/public/
+platforms/windows/resources/core/*.zip
 *.exe
 *.msi
 *.pdb

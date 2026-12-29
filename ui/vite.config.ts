@@ -4,14 +4,7 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   base: process.env.VITE_APP_BASE || '/',
-  plugins: [vue(), {
-    name: 'deployment-title',
-    transformIndexHtml(html) {
-      return !process.env.VITE_APP_BASE || process.env.VITE_APP_BASE === '/'
-        ? html.replace('<title>Clash for fnos</title>', '<title>Clash Manager</title>')
-        : html
-    },
-  }],
+  plugins: [vue()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
