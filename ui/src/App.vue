@@ -5,6 +5,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from
 import { RefreshCw } from 'lucide-vue-next'
 import NavIcon from '@/components/NavIcon.vue'
 import ToastHost from '@/components/ToastHost.vue'
+import PreflightBanner from '@/components/PreflightBanner.vue'
 import LanguageSelect from '@/components/LanguageSelect.vue'
 import DashboardPage from '@/pages/DashboardPage.vue'
 import ProxiesPage from '@/pages/ProxiesPage.vue'
@@ -227,6 +228,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <div id="page-navigation" class="page-navigation" />
+    <PreflightBanner :refresh-token="refreshKey" @updated="refresh().catch(() => undefined)" />
     <section ref="contentRef" class="content" :class="{ 'dashboard-content': current === 'dashboard', 'config-content': current === 'config', 'connections-content': current === 'connections', 'logs-content': current === 'logs', 'rules-content': current === 'rules' }" @scroll.passive="markScrollActivity">
       <component v-if="current !== 'bypass' || (bypassPreferenceReady && bypassPageEnabled)" :is="activePage.component" :key="`${current}-${refreshKey}`" ref="activePageRef" />
       <p v-else role="status">{{ t(bypassPreferenceError || '正在读取旁路由显示设置…') }}</p>
