@@ -41,6 +41,55 @@ jobs:
         if: steps.detect.outputs.present == 'false'
         run: echo "ui/ 尚未迁入（设计阶段），跳过前端检查。"
 
+  visual:
+    runs-on: ubuntu-latest
+    # 基线目前由 Chromium-on-Windows 生成；Linux 渲染存在字体差异，
+    # 先以非阻塞方式收集 CI 差异，待基线在 CI 环境重生成后改为阻断。
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检测 ui/playwright.config.ts 是否就绪
+        id: detect
+        run: |
+          if [ -f ui/playwright.config.ts ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: 安装依赖
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npm ci
+
+      - name: 安装 Chromium
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npx playwright install --with-deps chromium
+
+      - name: 构建产物
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npm run build
+
+      - name: 视觉回归（8 页面 × 2 主题 × 3 视口）
+        if: steps.detect.outputs.present == 'true'
+        working-directory: ui
+        run: npm run visual:test
+
+      - name: 上传差异产物
+        if: always() && steps.detect.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diff
+          path: ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
   contracts:
     runs-on: ubuntu-latest
     steps:

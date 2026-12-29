@@ -15,7 +15,9 @@
     "prebuild": "node scripts/check-node.mjs",
     "precheck": "node scripts/check-node.mjs",
     "stylesheet:check": "stylelint \"src/**/*.{css,vue}\"",
-    "colors:check": "node scripts/check-colors.mjs"
+    "colors:check": "node scripts/check-colors.mjs",
+    "visual:test": "playwright test",
+    "visual:baseline": "playwright test --update-snapshots"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
@@ -31,6 +33,7 @@
     "yaml": "^2.8.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.10.0",
     "@vitejs/plugin-vue": "^6.0.8",
     "@vue/tsconfig": "^0.8.1",
