@@ -6,39 +6,76 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号（不含 v，如 0.1.0）'
+        description: '版本号（不含 v，如 0.1.0 或 0.1.0-dev.1）；留空则取当前 ref 或 VERSION 文件'
         required: false
 
 permissions:
   contents: write
 
-env:
-  # 由 core.lock 决定（格式：CORE_VERSION=<x.y.z> 与 CORE_SHA256 映射，见 docs/04 §3）
-  CORE_REPO: Muzi2333/Clash-Core
-
 jobs:
   resolve-core:
     runs-on: ubuntu-latest
     outputs:
+      app-version: ${{ steps.ver.outputs.app-version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+      core-repo: ${{ steps.lock.outputs.repo }}
+      core-tag: ${{ steps.lock.outputs.tag }}
       core-version: ${{ steps.lock.outputs.version }}
+      sha-windows-amd64: ${{ steps.lock.outputs.sha_windows_amd64 }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: 解析 App 版本
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$VERSION" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$VERSION" ] && [ -f VERSION ]; then
+            VERSION="$(tr -d '[:space:]' < VERSION)"
+          fi
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "::error::无法解析 App 版本（请传 workflow_dispatch 的 version 输入或打 v* tag）"
+            exit 1
+          fi
+          echo "app-version=${VERSION}" >> "$GITHUB_OUTPUT"
+          case "$VERSION" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+          echo "app version=${VERSION}"
+
       - name: 解析 core.lock
         id: lock
         shell: bash
         run: |
-          if [ -f build/core.lock ]; then
-            . build/core.lock
-            echo "version=${CORE_VERSION:-}" >> "$GITHUB_OUTPUT"
-            echo "core.lock -> ${CORE_VERSION:-<none>}"
-          else
-            echo "version=" >> "$GITHUB_OUTPUT"
-            echo "core.lock 未就绪（设计阶段）"
+          set -euo pipefail
+          if [ ! -f build/core.lock ]; then
+            echo "::error::缺少 build/core.lock（先运行 build/bump-core.sh <core-tag>）"
+            exit 1
           fi
+          . build/core.lock
+          for key in CORE_REPO CORE_TAG CORE_VERSION CORE_SHA256_WINDOWS_AMD64; do
+            if [ -z "${!key:-}" ]; then
+              echo "::error::build/core.lock 缺少 ${key}"
+              exit 1
+            fi
+          done
+          {
+            echo "repo=${CORE_REPO}"
+            echo "tag=${CORE_TAG}"
+            echo "version=${CORE_VERSION}"
+            echo "sha_windows_amd64=${CORE_SHA256_WINDOWS_AMD64}"
+          } >> "$GITHUB_OUTPUT"
+          echo "core.lock -> ${CORE_REPO} ${CORE_TAG} (${CORE_VERSION})"
 
   # ---------------------------------------------------------------
   # 各平台构建：按 core.lock 下载 Clash-Core 产物并校验 sha256，
-  # 不在本地/CI 内编译 Core。当前为占位骨架，待对应目录迁入后启用。
+  # 不在 CI 内编译 Core。当前仅 Windows 已迁入，其余为占位。
   # ---------------------------------------------------------------
   build:
     needs: resolve-core
@@ -64,17 +101,87 @@ jobs:
         run: |
           if [ -d "platforms/${{ matrix.platform }}" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
 
-      - name: 下载 Clash-Core 产物（占位）
-        if: steps.detect.outputs.present == 'true'
+      # ---------- Windows（W6 实装） ----------
+      - name: Windows · 下载 Clash-Core 产物并校验 sha256
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
         shell: bash
         env:
+          CORE_REPO: ${{ needs.resolve-core.outputs.core-repo }}
+          CORE_TAG: ${{ needs.resolve-core.outputs.core-tag }}
           CORE_VERSION: ${{ needs.resolve-core.outputs.core-version }}
+          CORE_SHA256: ${{ needs.resolve-core.outputs.sha-windows-amd64 }}
         run: |
-          echo "待实现：从 ${CORE_REPO} release v${CORE_VERSION} 下载对应平台产物并校验 sha256"
-          echo "预期产出：clash-core-${CORE_VERSION}-<os>-<arch>[.exe]"
+          set -euo pipefail
+          URL="https://github.com/${CORE_REPO}/releases/download/${CORE_TAG}/clash-core-${CORE_VERSION}-windows-amd64.exe"
+          OUT="$RUNNER_TEMP/clash-core-windows-amd64.exe"
+          echo "downloading $URL"
+          curl -fsSL --retry 3 -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -o "$OUT" "$URL"
+          ACTUAL="$(sha256sum "$OUT" | awk '{print $1}')"
+          EXPECTED="$(printf '%s' "$CORE_SHA256" | tr 'A-F' 'a-f')"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::clash-core sha256 不匹配: expected=$EXPECTED actual=$ACTUAL"
+            exit 1
+          fi
+          echo "clash-core sha256 ok: $ACTUAL"
 
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+        with:
+          workspaces: platforms/windows/src-tauri
+
+      - name: Windows · 构建安装包（UI → 资源 → Tauri NSIS）
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve-core.outputs.app-version }}
+          CORE_BIN: ${{ runner.temp }}/clash-core-windows-amd64.exe
+          TAURI_BUILD: '1'
+          TAURI_CLI: tauri
+          TAURI_BUILD_ARGS: --bundles nsis
+        run: |
+          set -euo pipefail
+          npm install -g @tauri-apps/cli@^2
+          bash build/build-windows.sh
+
+      - name: Windows · 整理产物与校验和
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve-core.outputs.app-version }}
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="platforms/windows/src-tauri/target/release/bundle/nsis"
+          ls -la "$BUNDLE_DIR"
+          SRC="$(ls "$BUNDLE_DIR"/*-setup.exe | head -1)"
+          mkdir -p dist
+          NAME="Clash-Setup-${APP_VERSION}-win-x64.exe"
+          cp "$SRC" "dist/${NAME}"
+          (cd dist && sha256sum "${NAME}" > "${NAME}.sha256")
+          ls -la dist
+          cat "dist/${NAME}.sha256"
+
+      - name: Windows · 上传安装包
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+      # ---------- 其余平台占位 ----------
       - name: 平台构建（占位）
-        if: steps.detect.outputs.present == 'true'
+        if: steps.detect.outputs.present == 'true' && matrix.platform != 'windows'
         shell: bash
         run: |
           echo "待实现：platforms/${{ matrix.platform }} 的构建脚本"
@@ -110,12 +217,31 @@ jobs:
         run: echo "platforms/${{ matrix.platform }} 尚未迁入，跳过。"
 
   release:
-    needs: [build]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [resolve-core, build]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: 汇总产物与校验和（占位）
+      - name: 下载安装包产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: 汇总校验和
         shell: bash
         run: |
-          echo "待实现：下载各平台 artifact → 汇总 SHA256SUMS.txt → softprops/action-gh-release 发布"
+          set -euo pipefail
+          ls -la dist || true
+          cd dist
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -exec sha256sum {} + > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.resolve-core.outputs.app-version }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ needs.resolve-core.outputs.prerelease == 'true' }}
+          files: dist/**
+          generate_release_notes: true
+          draft: false
