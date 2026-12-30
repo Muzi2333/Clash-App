@@ -23,6 +23,7 @@ ${StrStr}
   ; 覆盖安装时桌面快捷方式只会在完成页勾选时才创建；这里先保证它存在并指向新 exe。
   Call EnsureClashDesktopShortcut
   Call RefreshClashShortcuts
+  SetAutoClose true
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
