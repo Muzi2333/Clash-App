@@ -1,6 +1,6 @@
 # Agent Handoff — Clash App / Core
 
-Updated: 2026-12-30 23:18 +08:00
+Updated: 2026-12-31 00:34 +08:00
 
 ## Workspace
 
@@ -44,24 +44,15 @@ Updated: 2026-12-30 23:18 +08:00
 - `cargo check --manifest-path platforms/windows/src-tauri/Cargo.toml` was attempted but failed before compilation because `cargo` is not installed/available in the environment.
 - Plain `git diff --check` reports trailing whitespace on additions because files have CRLF line endings. Stylelint passes. Avoid blanket EOL conversions without checking existing repo conventions.
 
-## Current uncommitted state
+## Current published state (2026-12-31)
 
-App changes include installer hook, Tauri updater Rust/main, ProfileSequenceEditor, locale catalogs, ProfilesPage, SettingsPage, runtime modes, styles, API types, `ProxyKeywordInput.vue`, `windows-updater.ts`, and public manifest. There is also unrelated untracked `build/SHA256SUMS.txt`; do NOT include it in a commit.
+- Core commit `ffc694e` is pushed to `main`; Core Release `v0.1.0-dev.8` completed successfully with Windows/Linux/macOS assets and SHA256 files. App `build/core.lock` points to this published Core commit and its actual platform hashes.
+- App commit `681bfbb` is pushed to `main`. App Release workflow `52791421287` completed successfully and published signed updater test release `v0.1.0-dev.9`; it contains the NSIS EXE, `.exe.sig`, and `latest.json`.
+- Stable App Release workflow `52792298033` completed successfully and published `v0.1.1` with installer, signature, `latest.json`, and SHA256SUMS. Release is not draft and is not prerelease.
+- Frontend `npm run check` passed: i18n/typecheck/style/color validation, all 48 test files / 300 tests, and Vite production build (large-chunk warning only). Core `go test ./...` passed. Tauri `cargo check` passed with Windows SDK paths configured. GitHub Windows CI built and signed the NSIS installer.
+- Current workspace has only untracked local artifacts `build/SHA256SUMS.txt`, `build/core-lock-update/`, and `build/release-check/`; none were committed. Leave or remove only with an explicit cleanup request.
+- Installer overwrite behavior has not been manually reproduced on the user's Windows desktop; the hook no longer creates a missing desktop shortcut.
 
-Core changes include gateway/profile changes and new default subscription source/tests.
-
-No new commits or Release publication were performed for this batch. Latest prior App HEAD was `9e728a9`; Core HEAD was `cc7cafc` (check current git state before any operation).
-
-## Next actions (recommended order)
-
-1. Inspect final diffs; fix API state edge cases and add/update tests where needed.
-2. Confirm proper interaction semantics for stopped managed profile and UI buttons (manual update/apply).
-3. Obtain/build with Rust toolchain and run Tauri Windows bundle compile. Fix command/API errors before any updater Release changes.
-4. Decide and safely provision Tauri signing key: public key in tracked config, private signing key only in GitHub Actions secret. Configure endpoint and `createUpdaterArtifacts`; update Release workflow to upload signed updater assets + manifest, and ensure stable vs prerelease selection works.
-5. Build/test Windows installer; reproduce direct-overwrite issue and inspect actual desktop artifact name/type.
-6. Build Core release with updated API, bump App `build/core.lock` and hashes from the actual published Core artifact, then build App release. Do not use stale sidecar binaries.
-7. Run final checks and inspect Release assets/CI before reporting success.
-8. Commit/push only when requested or clearly authorized by the current task; user said “GitHub build/release”, but verify signing and build prerequisites first. Never include `build/SHA256SUMS.txt` by accident.
 
 ## fnOS MCP / CLI state
 
