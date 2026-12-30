@@ -156,4 +156,5 @@ watch(() => props.refreshToken, load)
 .preflight-port{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .preflight-owner{color:var(--muted)}
 .preflight-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.replace-confirm{display:flex;align-items:flex-start;gap:6px;font-size:12px;line-height:1.5;margin-top:10px}
 </style>
