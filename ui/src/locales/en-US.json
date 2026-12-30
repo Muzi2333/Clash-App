@@ -2318,5 +2318,14 @@
   "强制顶替需要二次确认（confirm=true），且不可自动执行": "Force replace requires explicit confirmation (confirm=true) and is never automatic",
   "当前没有可强制顶替的端口冲突": "There is no port conflict eligible for forced replacement",
   "无法识别占用进程，不能强制顶替": "Cannot identify the occupying process; forced replacement is unavailable",
-  "不支持的策略记忆": "Unsupported remembered strategy"
+  "不支持的策略记忆": "Unsupported remembered strategy",
+  "以下监听端口被其他程序占用；请退出占用程序后重新检测。": "The listeners below are held by other programs. Exit the occupying programs, then check again.",
+  "节点关键词筛选": "Proxy keyword filters",
+  "订阅节点黑白名单": "Subscription node allowlist and blocklist",
+  "仅筛选订阅原始节点；前置和后置手动节点不受影响。关键词默认 OR，! 表示否定，re: 表示正则。": "Filters subscription-provided nodes only; manually prepended and appended nodes are unaffected. Keywords use OR by default; ! negates a rule, and re: marks a regular expression.",
+  "白名单关键词（每行一个）": "Allowlist keywords (one per line)",
+  "黑名单关键词（每行一个）": "Blocklist keywords (one per line)",
+  "预览：保留 {arg0} 个订阅节点，排除 {arg1} 个": "Preview: keep {arg0} subscription nodes and exclude {arg1}",
+  "白名单未命中任何订阅节点；应用前请调整关键词。": "The allowlist matches no subscription nodes. Adjust the keywords before applying.",
+  "{arg0} 必须是关键词列表": "{arg0} must be a keyword list"
 }
