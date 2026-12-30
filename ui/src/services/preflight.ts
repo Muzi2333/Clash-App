@@ -36,6 +36,24 @@ export function fetchPreflight(): Promise<PreflightReport> {
   return api<PreflightReport>('/api/system/preflight')
 }
 
-export function applyPreflightStrategy(strategy: string, temporary = false): Promise<Record<string, unknown>> {
-  return api<Record<string, unknown>>('/api/system/preflight/apply', jsonRequest('POST', { strategy, temporary }))
+export function applyPreflightStrategy(strategy: string, temporary = false, confirm = false): Promise<Record<string, unknown>> {
+  const body: Record<string, unknown> = { strategy, temporary }
+  if (confirm) body.confirm = true
+  return api<Record<string, unknown>>('/api/system/preflight/apply', jsonRequest('POST', body))
+}
+
+export interface PreflightPreferences {
+  rememberedStrategy?: string
+  portMap?: Record<string, number>
+  lastEnvironmentHash?: string
+  updatedAt?: number
+  tempPorts?: Record<string, number>
+}
+
+export function fetchPreflightPreferences(): Promise<PreflightPreferences> {
+  return api<PreflightPreferences>('/api/system/preflight/preferences')
+}
+
+export function savePreflightPreferences(payload: { strategy?: string; ports?: Record<string, unknown> | undefined; clear?: boolean }): Promise<PreflightPreferences> {
+  return api<PreflightPreferences>('/api/system/preflight/preferences', jsonRequest('POST', payload))
 }

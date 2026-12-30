@@ -3,7 +3,8 @@ import { t } from '@/services/i18n'
 
 import { computed, onMounted, ref, watch } from 'vue'
 import { errorMessage } from '@/services/api'
-import { applyPreflightStrategy, fetchPreflight, type PreflightListener, type PreflightReport } from '@/services/preflight'
+import BaseModal from '@/components/BaseModal.vue'
+import { applyPreflightStrategy, fetchPreflight, savePreflightPreferences, type PreflightListener, type PreflightReport } from '@/services/preflight'
 import { notify } from '@/services/toast'
 
 const props = defineProps<{ refreshToken?: number }>()
@@ -13,9 +14,27 @@ const busy = ref('')
 
 const isExternal = computed(() => report.value?.effectiveMode === 'external')
 const show = computed(() => Boolean(report.value) && (isExternal.value || (report.value?.conflicts.length ?? 0) > 0))
-// replace / wait-release 是第二阶段能力；attach-external 在独立部署（Windows 桌面 /
-// Linux / Docker）会被后端以 409 拒绝，这里与后端保持一致，不渲染必然失败的按钮。
-const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release' && option !== 'attach-external') ?? [])
+// replace 需要二次确认，单独走确认弹窗；wait-release 属阶段三能力，后端会拒绝。
+const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release') ?? [])
+const canReplace = computed(() => (report.value?.options ?? []).includes('replace'))
+const replaceTargets = computed(() => {
+  const out: Array<{ pid: number; name: string; exe?: string; kind: string; ports: number[] }> = []
+  for (const conflict of report.value?.conflicts ?? []) {
+    const occupant = conflict.occupant
+    if (!occupant?.pid || !occupant.terminatable) continue
+    if (occupant.kind !== 'previous-client' && occupant.kind !== 'third-party') continue
+    let target = out.find(item => item.pid === occupant.pid)
+    if (!target) {
+      target = { pid: occupant.pid, name: occupant.name || String(occupant.pid), exe: occupant.exe, kind: occupant.kind, ports: [] }
+      out.push(target)
+    }
+    if (!target.ports.includes(conflict.port)) target.ports.push(conflict.port)
+  }
+  return out
+})
+const replaceDialog = ref(false)
+const replaceConfirmed = ref(false)
+const rememberChoice = ref(false)
 
 const hint = computed(() => isExternal.value
   ? '订阅编辑、配置切换与 TUN 以本应用托管内核为准；请退出旧版客户端，或只读查看当前节点。'
@@ -50,12 +69,34 @@ async function load() {
   }
 }
 
-async function apply(strategy: string) {
+async function apply(strategy: string, temporary = false) {
   if (busy.value) return
   busy.value = strategy
   try {
-    await applyPreflightStrategy(strategy)
-    notify(strategy === 'reassign' ? '已更换冲突端口并启动托管内核' : '已应用启动策略')
+    const result = await applyPreflightStrategy(strategy, temporary)
+    if (rememberChoice.value) {
+      try { await savePreflightPreferences({ strategy, ports: result.portChanges as Record<string, number> | undefined }) } catch { /* 记忆失败不影响主流程 */ }
+    }
+    notify(strategy === 'reassign'
+      ? (temporary ? '已临时更换冲突端口（重启后恢复原端口）并启动托管内核' : '已更换冲突端口并启动托管内核')
+      : '已应用启动策略')
+    emit('updated')
+    await load()
+  } catch (cause) {
+    notify(errorMessage(cause), true)
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function confirmReplace() {
+  if (!replaceConfirmed.value || busy.value) return
+  busy.value = 'replace'
+  try {
+    await applyPreflightStrategy('replace', false, true)
+    notify('已强制顶替占用进程并启动托管内核')
+    replaceDialog.value = false
+    replaceConfirmed.value = false
     emit('updated')
     await load()
   } catch (cause) {
@@ -83,8 +124,25 @@ watch(() => props.refreshToken, load)
     </ul>
     <div class="preflight-actions">
       <button v-for="option in options" :key="option" type="button" :disabled="Boolean(busy)" @click="apply(option)">{{ t(busy === option ? '处理中…' : optionLabel(option)) }}</button>
+      <button v-if="options.includes('reassign')" type="button" class="ghost" :disabled="Boolean(busy)" @click="apply('reassign', true)">{{ t('仅本次临时更换端口') }}</button>
+      <button v-if="canReplace && replaceTargets.length" type="button" class="danger" :disabled="Boolean(busy)" @click="replaceDialog = true; replaceConfirmed = false">{{ t('强制顶替占用内核') }}</button>
       <button class="ghost small" type="button" :disabled="Boolean(busy)" @click="load">{{ t('重新检测') }}</button>
+      <label class="replace-confirm"><input v-model="rememberChoice" type="checkbox" :disabled="Boolean(busy)"> {{ t('记住我的选择') }}</label>
     </div>
+    <BaseModal :open="replaceDialog" :title="t('强制顶替占用内核')" :closable="!busy" @close="replaceDialog = false">
+      <p class="hint">{{ t('将先尝试优雅退出，等待端口释放；仍占用时再强制终止。该操作只针对代理内核进程，系统服务或其他程序一律拒绝。') }}</p>
+      <ul class="preflight-list">
+        <li v-for="item in replaceTargets" :key="item.pid">
+          <span class="preflight-port">{{ item.name }} <code>PID {{ item.pid }}</code></span>
+          <span class="preflight-owner">{{ item.kind === 'previous-client' ? t('旧版客户端') : t('第三方代理内核') }} · {{ item.ports.map(port => `${port}`).join(' / ') }}</span>
+        </li>
+      </ul>
+      <label class="replace-confirm"><input v-model="replaceConfirmed" type="checkbox" :disabled="Boolean(busy)"> {{ t('我确认强制终止以上进程（可能导致对方客户端断网或丢失未保存设置）') }}</label>
+      <div class="preflight-actions">
+        <button class="ghost" :disabled="Boolean(busy)" @click="replaceDialog = false">{{ t('取消') }}</button>
+        <button class="danger" :disabled="Boolean(busy) || !replaceConfirmed" @click="confirmReplace">{{ t(busy === 'replace' ? '处理中…' : '确认顶替') }}</button>
+      </div>
+    </BaseModal>
   </section>
 </template>
 

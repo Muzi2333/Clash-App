@@ -2305,5 +2305,18 @@
   "已应用启动策略": "Startup strategy applied",
   "Controller API": "Controller API",
   "DNS 监听": "DNS listener",
-  "以下监听端口被其他程序占用，可在退出占用程序后重试，或自动更换端口。": "The listeners below are held by other programs. Exit them and retry, or reassign conflicting ports."
+  "以下监听端口被其他程序占用，可在退出占用程序后重试，或自动更换端口。": "The listeners below are held by other programs. Exit them and retry, or reassign conflicting ports.",
+  "强制顶替占用内核": "Force replace occupant core",
+  "将先尝试优雅退出，等待端口释放；仍占用时再强制终止。该操作只针对代理内核进程，系统服务或其他程序一律拒绝。": "Tries a graceful exit first, waits for the port to be released, then force-terminates if still busy. Only proxy core processes are eligible; system services and other programs are always refused.",
+  "我确认强制终止以上进程（可能导致对方客户端断网或丢失未保存设置）": "I confirm force-terminating the processes above (may disconnect the other client or lose unsaved settings)",
+  "确认顶替": "Confirm replace",
+  "已强制顶替占用进程并启动托管内核": "Replaced occupant processes and started the managed core",
+  "仅本次临时更换端口": "Use temporary ports for this session",
+  "已临时更换冲突端口（重启后恢复原端口）并启动托管内核": "Temporarily reassigned conflicting ports (restored on next start) and started the managed core",
+  "记住我的选择": "Remember my choice",
+  "托管 Mihomo Core 尚未安装，无法临时更换端口": "Managed Mihomo Core is not installed; temporary ports are unavailable",
+  "强制顶替需要二次确认（confirm=true），且不可自动执行": "Force replace requires explicit confirmation (confirm=true) and is never automatic",
+  "当前没有可强制顶替的端口冲突": "There is no port conflict eligible for forced replacement",
+  "无法识别占用进程，不能强制顶替": "Cannot identify the occupying process; forced replacement is unavailable",
+  "不支持的策略记忆": "Unsupported remembered strategy"
 }
