@@ -1,6 +1,6 @@
 [package]
 name = "clash"
-version = "0.1.0-dev"
+version = "0.1.0"
 description = "Clash desktop shell for Windows"
 authors = ["Clash contributors"]
 edition = "2021"
