@@ -192,31 +192,6 @@ jobs:
         if: steps.detect.outputs.present == 'false'
         run: echo "platforms/${{ matrix.platform }} 尚未迁入（设计阶段），跳过。"
 
-  # ---------------------------------------------------------------
-  # Apple 平台计费高、需开发者账号：仅手动触发
-  # ---------------------------------------------------------------
-  apple:
-    if: github.event_name == 'workflow_dispatch'
-    needs: resolve-core
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [macos, ios]
-    steps:
-      - uses: actions/checkout@v4
-      - name: 检测平台目录
-        id: detect
-        shell: bash
-        run: |
-          if [ -d "platforms/${{ matrix.platform }}" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
-      - name: Apple 构建（占位，需 Secrets：签名证书/公证）
-        if: steps.detect.outputs.present == 'true'
-        run: echo "待实现：platforms/${{ matrix.platform }} 构建 + 公证（Secrets 见 docs/04 §3.4）"
-      - name: 设计阶段提示
-        if: steps.detect.outputs.present == 'false'
-        run: echo "platforms/${{ matrix.platform }} 尚未迁入，跳过。"
-
   release:
     needs: [resolve-core, build]
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
