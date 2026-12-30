@@ -15,7 +15,7 @@ const busy = ref('')
 const isExternal = computed(() => report.value?.effectiveMode === 'external')
 const show = computed(() => Boolean(report.value) && (isExternal.value || (report.value?.conflicts.length ?? 0) > 0))
 // replace 需要二次确认，单独走确认弹窗；wait-release 属阶段三能力，后端会拒绝。
-const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release') ?? [])
+const options = computed(() => report.value?.options.filter(option => option !== 'replace' && option !== 'wait-release' && option !== 'reassign') ?? [])
 const canReplace = computed(() => (report.value?.options ?? []).includes('replace'))
 const replaceTargets = computed(() => {
   const out: Array<{ pid: number; name: string; exe?: string; kind: string; ports: number[] }> = []
@@ -38,7 +38,7 @@ const rememberChoice = ref(false)
 
 const hint = computed(() => isExternal.value
   ? '订阅编辑、配置切换与 TUN 以本应用托管内核为准；请退出旧版客户端，或只读查看当前节点。'
-  : '以下监听端口被其他程序占用，可在退出占用程序后重试，或自动更换端口。')
+  : '以下监听端口被其他程序占用；请退出占用程序后重新检测。')
 
 function optionLabel(option: string): string {
   switch (option) {

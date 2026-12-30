@@ -4,9 +4,9 @@ import { parseDocument, stringify } from 'yaml'
 export type SequenceKind = 'rules' | 'proxies' | 'groups'
 export type NamedEntry = Record<string, unknown> & { name: string; type: string }
 export type SequenceEntry = string | NamedEntry
-export interface SequenceExtension { prepend: SequenceEntry[]; append: SequenceEntry[]; delete: string[]; [key: string]: unknown }
+export interface SequenceExtension { prepend: SequenceEntry[]; append: SequenceEntry[]; delete: string[]; include?: string[]; exclude?: string[]; [key: string]: unknown }
 export interface SequenceEditorData { content: string; customized: boolean; base: Record<string, unknown>; sequences: Record<SequenceKind, string>; warning?: string }
-export const emptySequence = (): SequenceExtension => ({ prepend: [], append: [], delete: [] })
+export const emptySequence = (): SequenceExtension => ({ prepend: [], append: [], delete: [], include: [], exclude: [] })
 export function isNamed(value: unknown): value is NamedEntry {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value) && typeof (value as NamedEntry).name === 'string' && typeof (value as NamedEntry).type === 'string')
 }
@@ -27,8 +27,28 @@ export function parseSequence(content: string, kind: SequenceKind): SequenceExte
     }
   }
   if ((record.delete as unknown[]).some(item => typeof item !== 'string')) throw new Error('delete 中的条目必须是规则文本或名称')
+  if (kind === 'proxies') {
+    for (const key of ['include', 'exclude'] as const) {
+      if (record[key] === undefined || record[key] === null) record[key] = []
+      if (!Array.isArray(record[key]) || (record[key] as unknown[]).some(item => typeof item !== 'string')) throw new Error(`${key} 必须是关键词列表`)
+    }
+  }
   return record as SequenceExtension
 }
+
+// 解析一行一个关键词的文本（去空、去重，保持顺序）。
+export function parseKeywords(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const line of text.split(/\r?\n/)) {
+    const value = line.trim()
+    if (!value || seen.has(value)) continue
+    seen.add(value)
+    out.push(value)
+  }
+  return out
+}
+export const serializeKeywords = (items: string[] | undefined): string => (items ?? []).join('\n')
 export const serializeSequence = (value: SequenceExtension): string => stringify(value, { lineWidth: 0 })
 export const entryIdentity = (item: SequenceEntry): string => typeof item === 'string' ? item : item.name
 // Editor data comes from JSON. Detach nested fields as well as member arrays.
@@ -186,4 +206,76 @@ export function groupMemberEntries(item: NamedEntry): string[] {
     if (item['include-all-proxies'] === true) entries.unshift(t('全部节点'))
   }
   return entries
+}
+
+// 节点黑白名单的关键词匹配（与 Core configyaml/proxy_filter.go 语义保持一致，仅用于前端预览）：
+//   - 关键词按字面量匹配、大小写不敏感、全角半角归一（NFKC）；
+//   - 前缀 "!" 为否定；前缀 "re:" 为正则（编译失败按字面量）；
+//   - include 非空时只保留命中项（正向 OR；否定命中即否决；全否定时除这些外全保留）；
+//   - exclude 正向命中即排除；否定命中则受保护；
+//   - prepend / append 手动添加的节点不参与关键词筛选。
+export type ProxyKeywordRules = { include: string[]; exclude: string[] }
+type CompiledRule = { literal?: string; pattern?: RegExp; negated: boolean }
+
+function normalizeProxyText(value: string): string {
+  return value.normalize('NFKC').toLowerCase()
+}
+function compileKeywordRules(keywords: string[]): CompiledRule[] {
+  const seen = new Set<string>()
+  const rules: CompiledRule[] = []
+  for (const raw of keywords) {
+    let text = raw.trim()
+    if (!text) continue
+    let negated = false
+    if (text.startsWith('!')) { negated = true; text = text.slice(1).trim() }
+    if (!text) continue
+    const key = (negated ? '!' : '') + text.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (text.length >= 3 && text.slice(0, 3).toLowerCase() === 're:') {
+      try { rules.push({ pattern: new RegExp(text.slice(3).trim(), 'i'), negated }); continue } catch { /* 退化为字面量 */ }
+    }
+    rules.push({ literal: normalizeProxyText(text), negated })
+  }
+  return rules
+}
+function ruleMatches(rule: CompiledRule, name: string): boolean {
+  const normalized = normalizeProxyText(name)
+  return rule.pattern ? rule.pattern.test(normalized) : normalized.includes(rule.literal ?? '')
+}
+export function proxyKeywordVisible(name: string, include: string[], exclude: string[]): boolean {
+  if (!name) return true
+  const includeRules = compileKeywordRules(include)
+  const excludeRules = compileKeywordRules(exclude)
+  if (includeRules.length) {
+    const hasPositive = includeRules.some(rule => !rule.negated)
+    let positiveHit = false
+    let negatedHit = false
+    for (const rule of includeRules) {
+      if (!ruleMatches(rule, name)) continue
+      if (rule.negated) negatedHit = true; else positiveHit = true
+    }
+    if (hasPositive) { if (!positiveHit || negatedHit) return false } else if (negatedHit) return false
+  }
+  let protectedNode = false
+  let excluded = false
+  for (const rule of excludeRules) {
+    if (!ruleMatches(rule, name)) continue
+    if (rule.negated) protectedNode = true; else excluded = true
+  }
+  return protectedNode || !excluded
+}
+
+// 计算节点黑白名单的预览结果：返回保留与排除的节点名（仅针对订阅原始节点）。
+export function previewProxyKeywordFilter(baseNames: string[], manualNames: string[], include: string[], exclude: string[]) {
+  const manual = new Set(manualNames)
+  const kept: string[] = []
+  const removed: string[] = []
+  let baseKept = 0
+  for (const name of baseNames) {
+    if (manual.has(name) || proxyKeywordVisible(name, include, exclude)) { kept.push(name); if (!manual.has(name)) baseKept++ } else removed.push(name)
+  }
+  for (const name of manualNames) if (!baseNames.includes(name)) kept.push(name)
+  const emptyWhitelist = include.filter(item => item.trim()).length > 0 && baseNames.length > 0 && baseKept === 0
+  return { kept, removed, emptyWhitelist }
 }

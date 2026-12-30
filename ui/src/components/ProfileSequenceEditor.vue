@@ -3,7 +3,7 @@ import AppSelect from '@/components/AppSelect.vue'
 import { t } from '@/services/i18n'
 
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { baseEntries, copyGroup, effectiveEntries, emptySequence, entryIdentity, makeRule, moveEntry, parseSequence, ruleParts, sequenceRows, filterSequenceRows, sortSequenceRows, sequenceEntryFields, sequenceEntrySummary, setOriginalExclusions } from '@/services/profile-sequences'
+import { baseEntries, copyGroup, effectiveEntries, emptySequence, entryIdentity, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, ruleParts, sequenceRows, filterSequenceRows, sortSequenceRows, sequenceEntryFields, sequenceEntrySummary, serializeKeywords, setOriginalExclusions } from '@/services/profile-sequences'
 import type { NamedEntry, SequenceEditorData, SequenceEntry, SequenceExtension, SequenceKind, SequenceRow, SequenceSourceFilter, SequenceSortColumn } from '@/services/profile-sequences'
 import { parseProxyInput } from '@/services/proxy-uri'
 import { errorMessage } from '@/services/api'
@@ -29,6 +29,21 @@ const url = ref('https://www.gstatic.com/generate_204'), interval = ref(300), ti
 const groupExtra = ref(false), filter = ref(''), excludeFilter = ref(''), includeAll = ref(false), hidden = ref(false)
 const editIndex = ref<number | null>(null), editSide = ref<'prepend' | 'append'>('prepend'), originalObject = ref<NamedEntry | null>(null)
 const groupNameInput = ref<HTMLInputElement | null>(null)
+const includeText = ref(''), excludeText = ref('')
+watch(() => [props.modelValue.include, props.modelValue.exclude], ([include, exclude]) => {
+  includeText.value = serializeKeywords(include)
+  excludeText.value = serializeKeywords(exclude)
+}, { immediate: true })
+const keywordPreview = computed(() => previewProxyKeywordFilter(
+  props.kind === 'proxies' ? originals.value.map(entryIdentity) : [],
+  [...props.modelValue.prepend, ...props.modelValue.append].map(entryIdentity),
+  parseKeywords(includeText.value), parseKeywords(excludeText.value),
+))
+function updateKeywordList(side: 'include' | 'exclude', value: string) {
+  if (side === 'include') includeText.value = value
+  else excludeText.value = value
+  emit('update:modelValue', { ...props.modelValue, [side]: parseKeywords(value) })
+}
 const inspectedGroup = ref<NamedEntry | null>(null)
 const originals = computed(() => baseEntries(props.data.base, props.kind))
 const noun = computed(() => props.kind === 'rules' ? '规则' : props.kind === 'proxies' ? '节点' : '代理组')
@@ -198,6 +213,16 @@ function reorder(row: Row, delta: number) {
       </template>
       <template v-else-if="kind === 'proxies'">
         <div class="sequence-node-add"><div class="sequence-node-field"><div class="rule-position-heading"><label :for="nodeInputId">{{ t("节点链接") }}</label><HelpPopover :label="t('节点链接')"><span>{{ t("支持 SS、VMess、VLESS、Trojan、AnyTLS、Hysteria2、TUIC、HTTP 和 SOCKS5；其他节点参数可在高级 YAML 中编辑。") }}</span></HelpPopover></div><textarea :id="nodeInputId" v-model="input" spellcheck="false" :placeholder="nodePlaceholder" /></div><div class="sequence-entry-actions"><div class="rule-position-field"><span id="node-position-label">{{ t("添加位置") }}</span><div class="rule-position" role="group" aria-labelledby="node-position-label"><button type="button" :aria-pressed="addSide === 'prepend'" :class="{ active: addSide === 'prepend' }" @click="addSide = 'prepend'">{{ t("前置") }}</button><button type="button" :aria-pressed="addSide === 'append'" :class="{ active: addSide === 'append' }" @click="addSide = 'append'">{{ t("后置") }}</button></div></div><button type="button" class="small rule-add-submit" @click="add(addSide)">{{ t("添加节点") }}</button></div></div>
+        <section class="proxy-keyword-filter" aria-label="节点关键词筛选">
+          <h4>{{ t('订阅节点黑白名单') }}</h4>
+          <p class="muted">{{ t('仅筛选订阅原始节点；前置和后置手动节点不受影响。关键词默认 OR，! 表示否定，re: 表示正则。') }}</p>
+          <div class="proxy-keyword-fields">
+            <label>{{ t('白名单关键词（每行一个）') }}<textarea :value="includeText" :disabled="disabled" rows="3" @input="updateKeywordList('include', ($event.target as HTMLTextAreaElement).value)" /></label>
+            <label>{{ t('黑名单关键词（每行一个）') }}<textarea :value="excludeText" :disabled="disabled" rows="3" @input="updateKeywordList('exclude', ($event.target as HTMLTextAreaElement).value)" /></label>
+          </div>
+          <p class="muted" aria-live="polite">{{ t('预览：保留 {arg0} 个订阅节点，排除 {arg1} 个', { arg0: keywordPreview.kept.length, arg1: keywordPreview.removed.length }) }}</p>
+          <p v-if="keywordPreview.emptyWhitelist" class="sequence-error" role="alert">{{ t('白名单未命中任何订阅节点；应用前请调整关键词。') }}</p>
+        </section>
       </template>
       <template v-else>
         <div class="sequence-group-heading"><h4 class="rule-form-title">{{ t(editIndex !== null ? '编辑自定义代理组' : '添加代理组') }}</h4><HelpPopover :label="t('引入代理')"><span>{{ t("可多选成员，前置 / 后置决定代理组位置。") }}</span></HelpPopover></div>

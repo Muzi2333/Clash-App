@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { copyGroup, effectiveEntries, emptySequence, makeRule, moveEntry, parseSequence, ruleParts, serializeSequence, sequenceRows, filterSequenceRows, sortSequenceRows, setOriginalExclusions } from './profile-sequences'
+import { copyGroup, effectiveEntries, emptySequence, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, proxyKeywordVisible, ruleParts, serializeKeywords, serializeSequence, sequenceRows, filterSequenceRows, sortSequenceRows, setOriginalExclusions } from './profile-sequences'
 import { parseProxyInput, parseProxyURI } from './proxy-uri'
+
+describe('proxy keyword filtering', () => {
+  it('parses, deduplicates and serializes one keyword per line', () => {
+    expect(parseKeywords(' HK \n\nHK\n!test ')).toEqual(['HK', '!test'])
+    expect(serializeKeywords(['HK', '日本'])).toBe('HK\n日本')
+    expect(parseSequence('include: [HK]\nexclude: [re:^test]\n', 'proxies')).toMatchObject({ include: ['HK'], exclude: ['re:^test'] })
+    expect(() => parseSequence('include: [1]', 'proxies')).toThrow(/关键词列表/)
+  })
+  it('matches OR whitelist, blacklist, negation, regex and full-width text', () => {
+    expect(proxyKeywordVisible('香港-HK', ['hk', 'JP'], [])).toBe(true)
+    expect(proxyKeywordVisible('日本-01', ['hk', 'JP'], [])).toBe(false)
+    expect(proxyKeywordVisible('香港-试用', ['香港', '!试用'], [])).toBe(false)
+    expect(proxyKeywordVisible('香港-试用', [], ['试用', '!香港'])).toBe(true)
+    expect(proxyKeywordVisible('日本-01', ['re:^日本'], [])).toBe(true)
+    expect(proxyKeywordVisible('节点-ＨＫ', ['hk'], [])).toBe(true)
+  })
+  it('previews base filtering while preserving manually added nodes and reports empty whitelist', () => {
+    expect(previewProxyKeywordFilter(['HK', 'JP'], ['local'], ['hk'], [])).toEqual({ kept: ['HK', 'local'], removed: ['JP'], emptyWhitelist: false })
+    expect(previewProxyKeywordFilter(['HK'], ['local'], ['missing'], [])).toMatchObject({ emptyWhitelist: true, kept: ['local'] })
+  })
+})
 
 describe('subscription sequence drafts', () => {
   it('roundtrips unrecognised proxy/group fields through visual updates', () => {
