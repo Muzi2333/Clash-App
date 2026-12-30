@@ -25,6 +25,7 @@ import { useBypassPagePreference } from '@/composables/useBypassPagePreference'
 import { refreshCoreHealth } from '@/composables/useCoreHealth'
 import { useAutosave } from '@/composables/useAutosave'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
+import { invokeWindowsUpdater } from '@/services/windows-updater'
 import { useAppInstall } from '@/composables/useAppInstall'
 import { api, APP_PREFIX, errorMessage, jsonRequest } from '@/services/api'
 import { coreUpdateFailure, type CoreUpdateProgress } from '@/services/core-update'
@@ -157,6 +158,9 @@ const netSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { 
   }
 } }), dnsSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { onSaved: result => { if (typeof result.settings?.dnsEnabled === 'boolean') network.dnsEnabled = result.settings.dnsEnabled } }), behaviorSave = useAutosave('/api/settings')
 const { available: appUpdateAvailable, info: appUpdate, applyResult: applyAppUpdateResult, check: checkAppUpdateNotice, setEnabled: setAppUpdateNoticeEnabled } = useAppUpdateNotice()
+const nativeAppUpdater = computed(() => runtime.value.platform === 'windows')
+const autoUpdateApp = ref(localStorage.getItem('clash.autoUpdateApp') === 'true')
+const installingNativeUpdate = ref(false)
 const { status: appInstall, supported: appInstallSupported, reason: appInstallReason, disconnected: appInstallDisconnected, active: appInstallActive, progressVisible: appInstallProgressVisible, refresh: refreshAppInstall, start: startAppInstall, clearing: clearingAppInstall, clearFailure } = useAppInstall()
 const appInstallMessage = computed(() => appInstallDisconnected.value ? '正在等待应用重新连接…' : ({ idle: '', queued: '正在准备更新…', downloading: '正在下载更新…', verifying: '正在校验更新包…', installing: '正在安装更新，应用会短暂断开…', restarting: '正在启动新版应用…', success: '更新完成', error: '更新失败' })[appInstall.value.stage])
 const envSave = useAutosave<ProxyEnvironmentResponse>('/api/system/proxy-environment', { onSaved: result => { environment.value = result } })
@@ -575,17 +579,27 @@ async function testController() {
   finally { busy.value = '' }
 }
 async function retryBootstrap() { busy.value = 'bootstrap'; try { await api('/api/core/bootstrap/retry', { method: 'POST' }); notify('Mihomo Core 已准备完成'); await load() } catch (cause) { notify(errorMessage(cause), true) } finally { busy.value = '' } }
+function saveAutoUpdatePreference() {
+  localStorage.setItem('clash.autoUpdateApp', String(autoUpdateApp.value))
+  notify(autoUpdateApp.value ? '已开启应用自动更新' : '已关闭应用自动更新')
+}
+
 async function checkAppUpdate() {
   busy.value = 'app-update'
+  if (nativeAppUpdater.value && autoUpdateApp.value) installingNativeUpdate.value = true
   try {
-    const result = await checkAppUpdateNotice()
+    const result = nativeAppUpdater.value ? await invokeWindowsUpdater<AppUpdateInfo>('check_app_update') : await checkAppUpdateNotice()
     appUpdate.value = result
+    if (nativeAppUpdater.value && result.updateAvailable && autoUpdateApp.value) {
+      await invokeWindowsUpdater<void>('install_app_update')
+      return
+    }
     applyAppUpdateResult(result)
-    if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请通过 fnOS 应用中心或手动 FPK 升级')
+    if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
     else if (!result.updateAvailable) notify('当前已经是最新版本')
     else notify(`发现新版本 v${latestAppVersion.value}`)
   } catch (cause) { notify(errorMessage(cause), true) }
-  finally { busy.value = '' }
+  finally { installingNativeUpdate.value = false; busy.value = '' }
 }
 async function clearAppInstallFailure() {
   const confirmed = appInstall.value.outcomeUnknown === true
@@ -604,6 +618,19 @@ function openAppUpdate() {
   window.open(url, '_blank', 'noopener')
 }
 async function installAppUpdate() {
+  if (nativeAppUpdater.value) {
+    installingNativeUpdate.value = true
+    busy.value = 'app-update'
+    try {
+      await invokeWindowsUpdater<void>('install_app_update')
+    } catch (cause) {
+      notify(errorMessage(cause), true)
+    } finally {
+      installingNativeUpdate.value = false
+      busy.value = ''
+    }
+    return
+  }
   const target = appUpdate.value.latest?.tag
   if (!target || appInstallActive.value || appInstall.value.outcomeUnknown || clearingAppInstall.value) return
   if (appInstall.value.stage === 'error') {
@@ -985,7 +1012,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
                 </template>
               </div>
               <div class="update-row-actions">
-                <button v-if="appUpdate.updateAvailable && appInstallSupported !== false && !appInstall.outcomeUnknown" :disabled="appInstallActive || clearingAppInstall || busy === 'app-update' || appInstallSupported !== true" @click="installAppUpdate">{{ t(appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
+                <button v-if="appUpdate.updateAvailable && (nativeAppUpdater || (appInstallSupported !== false && !appInstall.outcomeUnknown))" :disabled="nativeAppUpdater ? installingNativeUpdate || busy === 'app-update' : appInstallActive || clearingAppInstall || busy === 'app-update' || appInstallSupported !== true" @click="installAppUpdate">{{ t(nativeAppUpdater && installingNativeUpdate ? '更新中…' : appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
                 <button v-else-if="appUpdate.updateAvailable && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
                 <button class="ghost" :disabled="busy === 'app-update' || appInstallActive || clearingAppInstall" @click="checkAppUpdate">{{ t(busy === 'app-update' ? '检查中…' : '检查更新') }}</button>
                 <a class="app-update-github" href="https://github.com/chenpingonline/Clash-for-fnos" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')">
@@ -1011,6 +1038,11 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
               <span class="app-update-preference-copy"><strong>{{ t("更新提示") }}</strong><small>{{ t("启动时自动检查，有新版本时显示提示") }}</small></span>
               <label class="switch" :title="t('启用更新提示')"><input v-model="manager.notifyAppUpdates" :aria-label="t('启用更新提示')" type="checkbox" @change="saveAppUpdatePreference"><span /></label>
             </div>
+            <div v-if="nativeAppUpdater" class="app-update-preference">
+              <span class="app-update-preference-copy"><strong>{{ t('自动更新') }}</strong><small>{{ t('发现稳定版后自动下载并安装，应用将重启') }}</small></span>
+              <label class="switch" :title="t('自动更新')"><input v-model="autoUpdateApp" :aria-label="t('自动更新')" type="checkbox" @change="saveAutoUpdatePreference"><span /></label>
+            </div>
+            <p v-if="installingNativeUpdate" class="hint" role="status" aria-live="polite">{{ t('正在下载并安装更新，完成后应用将自动重启…') }}</p>
 
             <p v-if="appUpdate.directRetry" class="hint">{{ t("常规请求失败，已通过不使用 HTTP/HTTPS 代理的重试获取更新信息。") }}</p>
           </div>

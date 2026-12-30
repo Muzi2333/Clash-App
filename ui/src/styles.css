@@ -1022,7 +1022,18 @@ html[data-theme="light"] .topbar{background:rgba(248,250,253,.9)}
 /* The rule editor keeps entry creation above a dense, virtualized table. */
 .sequence-table-shell{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .modal-card.profile-table-modal{height:min(680px,calc(100dvh - 40px))}
-.sequence-rule-editor{display:flex;flex-direction:column;gap:8px}
+.sequence-rule-editor{display:flex;flex-direction:column;gap:8px;min-height:0;height:100%}
+.proxy-keyword-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.proxy-keyword-label{display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--muted);font-size:11px}
+.proxy-keyword-input{display:flex;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:6px;min-height:39px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--control-bg);cursor:text}
+.proxy-keyword-input:focus-within{border-color:color-mix(in srgb,var(--accent) 65%,var(--line));box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent)}
+.proxy-keyword-input>input{flex:1 1 120px;min-width:100px;height:25px;padding:3px 4px;border:0;background:transparent;box-shadow:none;color:var(--text);font-size:12px}
+.proxy-keyword-input>input:focus{outline:0;box-shadow:none}
+.proxy-keyword-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:4px 7px;border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--accent) 9%,var(--panel));color:var(--text);font-size:11px;line-height:1.2;overflow-wrap:anywhere}
+.proxy-keyword-chip span{color:var(--muted);font-size:13px;line-height:1}
+.sequence-rule-editor .sequence-list-panel{min-height:0}
+.sequence-rule-editor .sequence-table-shell{min-height:160px}
+@media(max-width:760px){.proxy-keyword-fields{grid-template-columns:1fr}.sequence-rule-editor .sequence-form{max-height:56%;overflow:auto}.sequence-rule-editor .sequence-list-panel{min-height:170px}}
 .sequence-rule-editor .sequence-form{flex:none;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .rule-form-title{font-size:13px;margin:0 0 5px;font-weight:650}
 .rule-add-bar{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(140px,1.5fr) minmax(120px,1.1fr) 132px 98px;align-items:end;gap:8px}

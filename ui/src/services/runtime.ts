@@ -90,11 +90,13 @@ export type UpdatePageMode = 'in-app' | 'package' | 'image' | 'none'
 export const updatePageMode = computed<UpdatePageMode>(() => {
   switch (runtime.value.platform) {
     case 'windows':
-      return 'none'
+      return 'in-app'
     case 'linux':
       return 'package'
     case 'docker':
       return 'image'
+    case 'fnos':
+      return 'none'
     default:
       return 'in-app'
   }

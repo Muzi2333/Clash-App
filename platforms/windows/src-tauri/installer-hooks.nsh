@@ -1,8 +1,7 @@
 ; Tauri NSIS 安装器钩子：覆盖安装时刷新桌面 / 开始菜单快捷方式图标。
 ;
-; 背景：Tauri 模板在 `$UpdateMode = 1` 或旧快捷方式已存在时跳过
-; CreateOrUpdate*Shortcut，快捷方式图标缓存停留在旧图标。这里在安装完成后
-; 重建快捷方式（指向新 exe 的图标），并通知 Shell 逐项刷新图标缓存。
+; 背景：Tauri 模板覆盖安装时可能跳过快捷方式重建。这里只更新已有快捷方式图标，
+; 不创建新桌面文件或快捷方式，并通知 Shell 逐项刷新图标缓存。
 ;
 ; 注意：钩子文件在模板定义 `${PRODUCTNAME}` / `${MAINBINARYNAME}` 之前被 include，
 ; 所以这些宏只能在宏体内（展开时）使用，不能写在钩子顶层或函数外。
@@ -20,8 +19,7 @@ ${StrStr}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; 覆盖安装时桌面快捷方式只会在完成页勾选时才创建；这里先保证它存在并指向新 exe。
-  Call EnsureClashDesktopShortcut
+  ; 只刷新已存在的快捷方式；不要在覆盖安装时补建桌面快捷方式，避免改变用户选择。
   Call RefreshClashShortcuts
   SetAutoClose true
 !macroend
@@ -32,21 +30,7 @@ ${StrStr}
 !macro NSIS_HOOK_POSTUNINSTALL
 !macroend
 
-; 递归刷新一个目录（及其一级子目录）里的 Clash 快捷方式，覆盖用户可能手动
-; 创建/放置到桌面子文件夹的入口；同时清理旧产品名（Clash Manager）遗留快捷方式。
-Function EnsureClashDesktopShortcut
-  ; 覆盖安装时模板只会在完成页勾选时才创建桌面快捷方式；缺失时先补建，
-  ; 已有则不动（保留用户自定义名称/位置），图标始终来自目标 exe。
-  ${IfNot} ${FileExists} "$DESKTOP\${PRODUCTNAME}.lnk"
-    CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    !ifmacrodef SetLnkAppUserModelId
-    !insertmacro SetLnkAppUserModelId "$DESKTOP\${PRODUCTNAME}.lnk"
-    !endif
-    System::Call 'shell32::SHChangeNotify(i, i, w, i) (0x2000, 0x1005, "$DESKTOP\${PRODUCTNAME}.lnk", 0)'
-    DetailPrint "Created shortcut: $DESKTOP\${PRODUCTNAME}.lnk"
-  ${EndIf}
-FunctionEnd
-
+; 递归刷新一个目录（及其一级子目录）里的 Clash 快捷方式；不创建或删除快捷方式。
 Function RefreshClashDir
   ; $0 = 目录路径；函数入口先保护本层状态（递归调用会占用 $0-$5 工作寄存器）。
   Push $0

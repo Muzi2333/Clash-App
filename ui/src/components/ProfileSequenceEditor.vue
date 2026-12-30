@@ -14,6 +14,7 @@ import GroupMemberSelect from './GroupMemberSelect.vue'
 import SequenceFormDialog from './SequenceFormDialog.vue'
 import HelpPopover from './HelpPopover.vue'
 import RuleTypeSelect from './RuleTypeSelect.vue'
+import ProxyKeywordInput from './ProxyKeywordInput.vue'
 
 const props = defineProps<{ kind: SequenceKind; modelValue: SequenceExtension; data: SequenceEditorData; disabled: boolean; global?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: SequenceExtension]; 'view-count': [value: number]; advanced: [] }>()
@@ -29,21 +30,13 @@ const url = ref('https://www.gstatic.com/generate_204'), interval = ref(300), ti
 const groupExtra = ref(false), filter = ref(''), excludeFilter = ref(''), includeAll = ref(false), hidden = ref(false)
 const editIndex = ref<number | null>(null), editSide = ref<'prepend' | 'append'>('prepend'), originalObject = ref<NamedEntry | null>(null)
 const groupNameInput = ref<HTMLInputElement | null>(null)
-const includeText = ref(''), excludeText = ref('')
-watch(() => [props.modelValue.include, props.modelValue.exclude], ([include, exclude]) => {
-  includeText.value = serializeKeywords(include)
-  excludeText.value = serializeKeywords(exclude)
-}, { immediate: true })
+const includeText = computed(() => serializeKeywords(props.modelValue.include))
+const excludeText = computed(() => serializeKeywords(props.modelValue.exclude))
 const keywordPreview = computed(() => previewProxyKeywordFilter(
   props.kind === 'proxies' ? originals.value.map(entryIdentity) : [],
   [...props.modelValue.prepend, ...props.modelValue.append].map(entryIdentity),
   parseKeywords(includeText.value), parseKeywords(excludeText.value),
 ))
-function updateKeywordList(side: 'include' | 'exclude', value: string) {
-  if (side === 'include') includeText.value = value
-  else excludeText.value = value
-  emit('update:modelValue', { ...props.modelValue, [side]: parseKeywords(value) })
-}
 const inspectedGroup = ref<NamedEntry | null>(null)
 const originals = computed(() => baseEntries(props.data.base, props.kind))
 const noun = computed(() => props.kind === 'rules' ? '规则' : props.kind === 'proxies' ? '节点' : '代理组')
@@ -217,8 +210,8 @@ function reorder(row: Row, delta: number) {
           <h4>{{ t('订阅节点黑白名单') }}</h4>
           <p class="muted">{{ t('仅筛选订阅原始节点；前置和后置手动节点不受影响。关键词默认 OR，! 表示否定，re: 表示正则。') }}</p>
           <div class="proxy-keyword-fields">
-            <label>{{ t('白名单关键词（每行一个）') }}<textarea :value="includeText" :disabled="disabled" rows="3" @input="updateKeywordList('include', ($event.target as HTMLTextAreaElement).value)" /></label>
-            <label>{{ t('黑名单关键词（每行一个）') }}<textarea :value="excludeText" :disabled="disabled" rows="3" @input="updateKeywordList('exclude', ($event.target as HTMLTextAreaElement).value)" /></label>
+            <ProxyKeywordInput :model-value="modelValue.include || []" label="白名单关键词" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, include: $event })" />
+            <ProxyKeywordInput :model-value="modelValue.exclude || []" label="黑名单关键词" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, exclude: $event })" />
           </div>
           <p class="muted" aria-live="polite">{{ t('预览：保留 {arg0} 个订阅节点，排除 {arg1} 个', { arg0: keywordPreview.kept.length, arg1: keywordPreview.removed.length }) }}</p>
           <p v-if="keywordPreview.emptyWhitelist" class="sequence-error" role="alert">{{ t('白名单未命中任何订阅节点；应用前请调整关键词。') }}</p>

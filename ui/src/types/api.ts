@@ -192,6 +192,9 @@ export interface ProfileJob {
 }
 
 export interface ProfileItem {
+  managed?: boolean
+  default?: boolean
+  enabled?: boolean
   customUserAgent?: string
   id: string
   name: string

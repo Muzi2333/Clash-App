@@ -149,8 +149,14 @@ jobs:
           TAURI_BUILD: '1'
           TAURI_CLI: tauri
           TAURI_BUILD_ARGS: --bundles nsis
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少 TAURI_SIGNING_PRIVATE_KEY，不能构建签名更新产物"
+            exit 1
+          fi
           npm install -g @tauri-apps/cli@^2
           bash build/build-windows.sh
 
@@ -164,9 +170,25 @@ jobs:
           BUNDLE_DIR="platforms/windows/src-tauri/target/release/bundle/nsis"
           ls -la "$BUNDLE_DIR"
           SRC="$(ls "$BUNDLE_DIR"/*-setup.exe | head -1)"
+          UPDATER_SIG="${SRC}.sig"
+          test -f "$UPDATER_SIG"
           mkdir -p dist
           NAME="Clash-Setup-${APP_VERSION}-win-x64.exe"
           cp "$SRC" "dist/${NAME}"
+          cp "$UPDATER_SIG" "dist/${NAME}.sig"
+          cat > dist/latest.json <<EOF
+          {
+            "version": "${APP_VERSION}",
+            "notes": "See the GitHub release notes for changes.",
+            "pub_date": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "platforms": {
+              "windows-x86_64": {
+              "signature": "$(cat "$UPDATER_SIG")",
+              "url": "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${APP_VERSION}/${NAME}"
+              }
+            }
+          }
+          EOF
           (cd dist && sha256sum "${NAME}" > "${NAME}.sha256")
           ls -la dist
           cat "dist/${NAME}.sha256"

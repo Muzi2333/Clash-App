@@ -21,6 +21,26 @@ import { useCoreHealth } from '@/composables/useCoreHealth'
 
 type RemoteForm = { userAgent: string; name: string; url: string; intervalMinutes: number; autoUpdate: boolean; autoApply: boolean }
 const emptyForm = (): RemoteForm => ({ userAgent: '', name: '', url: '', intervalMinutes: 360, autoUpdate: true, autoApply: false })
+type DefaultSubscription = { name: string; url: string; whitelist?: string[]; blacklist?: string[]; updated_at?: string }
+const defaultSubscription = ref<DefaultSubscription | null>(null)
+const defaultBusy = ref(false)
+const defaultError = ref('')
+const defaultItem = computed(() => items.value.find(item => item.default || item.managed) || null)
+async function loadDefaultSubscription() {
+  try {
+    const data = await api<DefaultSubscription>('/api/profiles/default-subscription')
+    if (data.name && data.url) defaultSubscription.value = data
+  } catch { /* Keep the bundled server fallback. */ }
+}
+async function toggleDefaultSubscription(enabled: boolean) {
+  if (!defaultItem.value) return
+  defaultBusy.value = true; defaultError.value = ''
+  try {
+    await api(`/api/profiles/${defaultItem.value.id}`, jsonRequest('PATCH', { enabled }))
+    await loadProfiles()
+  } catch (cause) { defaultError.value = errorMessage(cause) }
+  finally { defaultBusy.value = false }
+}
 const loading = ref(true), error = ref(''), localLoading = ref(true), localError = ref(''), modal = ref<'remote' | 'file' | null>(null)
 const items = ref<ProfileItem[]>([]), discovery = ref<LocalDiscoveryResponse>({}), editing = ref<ProfileItem | null>(null), busyId = ref('')
 const profileJobs = reactive<Record<string, ProfileJob>>({})
@@ -224,6 +244,7 @@ function onDeepLinkSubscribe() {
   if (sub) applyDeepLinkSubscription(sub)
 }
 onMounted(() => {
+  void loadDefaultSubscription()
   window.addEventListener('pointerdown', handlePagePointerDown)
   window.addEventListener('keydown', handlePageKeydown)
   window.addEventListener('clash-open-subscribe', onDeepLinkSubscribe)
@@ -242,6 +263,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div v-if="defaultSubscription" class="card section default-subscription-card"><div class="section-head"><div><h2>{{ t('默认订阅') }}</h2><p>{{ defaultSubscription.name }}</p><div class="profile-url" :title="defaultSubscription.url">{{ defaultSubscription.url }}</div></div><div class="actions"><button v-if="defaultItem?.type === 'remote'" type="button" class="small" :disabled="defaultBusy" @click="toggleDefaultSubscription(defaultItem.enabled === false)">{{ t(defaultBusy ? '处理中…' : defaultItem.enabled === false ? '启用' : '停止') }}</button><button v-else type="button" class="small" :disabled="defaultBusy" @click="toggleDefaultSubscription(true)">{{ t('启用默认订阅') }}</button></div></div><p class="muted">{{ t('默认订阅由应用管理，可启用或停止，不能删除；节点黑白名单由应用配置同步。') }}</p><p v-if="defaultError" class="sequence-error" role="alert">{{ t(defaultError) }}</p></div>
   <div class="card section"><div class="actions"><button class="small" @click="openRemote()">{{ t("添加订阅") }}</button><button class="ghost small" @click="modal = 'file'">{{ t("从当前电脑导入 YAML") }}</button><button class="ghost small" @click="openRuleImport()">{{ t('导入规则集') }}</button></div><p class="profile-source-note">{{ t("订阅可包含节点、代理组和分流规则。软件默认不会额外添加代理组或分流规则；你设置的订阅增强和全局增强也会参与生成最终配置。") }}</p></div>
   <div class="card section">
     <div class="section-head"><div><h2>{{ t("配置列表") }}</h2></div></div>
@@ -285,7 +307,7 @@ onBeforeUnmount(() => {
                 <button type="button" role="menuitem" @click="openExtension(item, 'script')">{{ t("扩展脚本") }}</button>
                 <button v-if="item.type === 'remote'" type="button" role="menuitem" @click="closeEditMenu(); openRemote(item)">{{ t("订阅信息") }}</button>
                 <hr class="profile-menu-divider">
-                <button type="button" role="menuitem" class="profile-menu-delete" :disabled="Boolean(busyId)" @click="closeEditMenu(); remove(item)">{{ t("删除") }}</button>
+                <button v-if="!item.managed && !item.default" type="button" role="menuitem" class="profile-menu-delete" :disabled="Boolean(busyId)" @click="closeEditMenu(); remove(item)">{{ t("删除") }}</button>
               </div>
             </div>
           </div>

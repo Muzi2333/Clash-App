@@ -31,6 +31,7 @@ fn main() {
         ))
         // 自更新：从 tauri.conf.json 的 plugins.updater 读取 endpoints/pubkey。
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![updater::check_app_update, updater::install_app_update])
         .setup(|app| {
             // Clear orphan sidecars left by an unclean previous exit so the
             // fresh helper/web processes can bind 17891/17890 without conflict.
