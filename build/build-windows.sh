@@ -16,7 +16,7 @@ cd "$ROOT"
 
 CORE_SRC="${CORE_SRC:-$ROOT/../Clash-Core}"
 GO="${GO:-go}"
-VERSION="${CLASH_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo 0.1.0-dev)}"
+VERSION="${CLASH_VERSION:-${APP_VERSION:-$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || echo 0.1.0-dev)}}"
 TAURI_CLI="${TAURI_CLI:-cargo tauri}"
 TARGET_TRIPLE="x86_64-pc-windows-msvc"
 TAURI_DIR="$ROOT/platforms/windows/src-tauri"

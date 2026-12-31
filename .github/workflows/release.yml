@@ -145,6 +145,7 @@ jobs:
         shell: bash
         env:
           APP_VERSION: ${{ needs.resolve-core.outputs.app-version }}
+          CLASH_VERSION: ${{ needs.resolve-core.outputs.app-version }}
           CORE_BIN: ${{ runner.temp }}/clash-core-windows-amd64.exe
           TAURI_BUILD: '1'
           TAURI_CLI: tauri
