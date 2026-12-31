@@ -66,9 +66,6 @@ function deliver(sub: DeepLinkSubscription) {
 
 /** 监听外壳派发的 clash-deep-link 事件，并补拉一次启动 URL 兜底冷启动时序。 */
 export function initDeepLinkListener(onSubscription: (sub: DeepLinkSubscription) => void): () => void {
-  const bridge = internals()
-  if (!bridge) return () => {}
-
   const seen = new Set<string>()
   const handle = (raw: string) => {
     const sub = parseSubscriptionDeepLink(raw)
@@ -84,10 +81,13 @@ export function initDeepLinkListener(onSubscription: (sub: DeepLinkSubscription)
       handle(detail)
     }
   }
+  // 外壳（Tauri 或 Android WebView JS Bridge）统一派发 clash-deep-link 事件，
+  // 桌面/移动端共用同一份订阅解析与预填逻辑。
   window.addEventListener(DEEP_LINK_EVENT, handleEvent)
 
   // 冷启动时 Rust 的 eval 可能早于页面就绪，这里主动拉取一次 getCurrent。
-  void bridge.invoke('plugin:deep-link|get_current').then(result => {
+  const bridge = internals()
+  if (bridge) void bridge.invoke('plugin:deep-link|get_current').then(result => {
     if (Array.isArray(result)) {
       result.forEach(item => { if (typeof item === 'string') handle(item) })
     }

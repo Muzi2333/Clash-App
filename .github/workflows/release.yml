@@ -42,6 +42,11 @@ jobs:
             echo "::error::无法解析 App 版本（请传 workflow_dispatch 的 version 输入或打 v* tag）"
             exit 1
           fi
+          FILE_VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [ "$FILE_VERSION" != "$VERSION" ]; then
+            echo "::error::版本不同步：发布版本 ${VERSION} 与 Clash-App/VERSION (${FILE_VERSION}) 不一致"
+            exit 1
+          fi
           echo "app-version=${VERSION}" >> "$GITHUB_OUTPUT"
           case "$VERSION" in
             *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
@@ -72,6 +77,10 @@ jobs:
             echo "sha_windows_amd64=${CORE_SHA256_WINDOWS_AMD64}"
           } >> "$GITHUB_OUTPUT"
           echo "core.lock -> ${CORE_REPO} ${CORE_TAG} (${CORE_VERSION})"
+
+      - name: 校验 Core/App 版本同步
+        shell: bash
+        run: bash build/check-version-sync.sh
 
   # ---------------------------------------------------------------
   # 各平台构建：按 core.lock 下载 Clash-Core 产物并校验 sha256，

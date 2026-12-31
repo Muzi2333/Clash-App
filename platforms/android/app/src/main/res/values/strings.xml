@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clash</string>
+    <string name="vpn_session_name">Clash VPN</string>
+    <string name="notification_channel_name">VPN 连接状态</string>
+    <string name="notification_connected">Clash 已连接</string>
+    <string name="notification_connected_hint">点击打开控制面板，或点「停止」恢复网络</string>
+    <string name="notification_stop">停止</string>
+</resources>
