@@ -6,19 +6,30 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.muzixy.clashcore.mobile.SocketProtector
+import java.io.File
 
 /**
- * Android TUN 入口（09 规划 §4.2）：VpnService.Builder 建立 fd 后注入 Mihomo Tun。
+ * Android TUN 入口（09 规划 §4.2 + A-C4②）：VpnService 建立 fd 后注入嵌入式 Mihomo 内核。
  *
- * S-A1 PoC 验证点：
+ * 流程：
  * 1. VpnService.prepare() 用户授权后 establish() 成功；
- * 2. detachFd() + ClashCoreController.setVpnFd() 后 Core Probe().Usable == true；
- * 3. 浏览器流量经 VPN 出口可访问外网；
- * 4. onRevoke()/stop 后 clearVpnFd() 并恢复系统网络。
+ * 2. detachFd() + setVpnFd() 把 tun fd 交给 Go 侧；
+ * 3. 注册 SocketProtector（内核出站 socket 经 VpnService.protect 保护，防回环）；
+ * 4. startCore(files/etc/config.yaml, fd, mtu) 以库形态启动内核（A-C4②）；
+ * 5. onRevoke()/stop 时 stopKernel() → clearVpnFd() 并恢复系统网络。
  */
-class ClashVpnService : VpnService() {
+class ClashVpnService : VpnService(), SocketProtector {
 
     private var tunFd: ParcelFileDescriptor? = null
+
+    /** gomobile 绑定接口：内核出站 socket 保护（与 CMFA 的 protect 语义一致）。 */
+    override fun protect(fd: Long): Boolean = try {
+        this.protect(fd.toInt())
+    } catch (error: Exception) {
+        Log.w(TAG, "protect($fd) 失败: ${error.message}")
+        false
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -34,8 +45,23 @@ class ClashVpnService : VpnService() {
             return START_NOT_STICKY
         }
         tunFd = fd
-        ClashCoreController.initialize(this)
-        ClashCoreController.current()?.setVpnFd(fd.detachFd(), MTU)
+        val engine = ClashCoreController.initialize(this)
+        if (engine == null) {
+            Log.e(TAG, "Core AAR 未就绪，无法启动内核")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val rawFd = fd.detachFd()
+        engine.setVpnFd(rawFd, MTU)
+        engine.setSocketProtector(this)
+        val configPath = File(filesDir, "etc/config.yaml").absolutePath
+        if (!engine.startCore(configPath, rawFd, MTU)) {
+            Log.e(TAG, "嵌入式内核启动失败，恢复系统网络")
+            cleanup()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        Log.i(TAG, "内核已启动：config=$configPath fd=$rawFd mtu=$MTU")
         ClashForegroundService.start(this, connected = true)
         return START_STICKY
     }
@@ -66,7 +92,11 @@ class ClashVpnService : VpnService() {
     }
 
     private fun cleanup() {
-        ClashCoreController.current()?.clearVpnFd()
+        ClashCoreController.current()?.let { engine ->
+            engine.stopKernel()
+            engine.clearVpnFd()
+            engine.clearSocketProtector()
+        }
         runCatching { tunFd?.close() }
         tunFd = null
         ClashForegroundService.start(this, connected = false)
@@ -74,6 +104,7 @@ class ClashVpnService : VpnService() {
 
     companion object {
         private const val TAG = "ClashVpnService"
+        // 与内核 tun.mtu 默认值一致（mihomo tun 默认 9000）。
         private const val MTU = 9000
         const val ACTION_STOP = "com.muzixy.clash.STOP_VPN"
 

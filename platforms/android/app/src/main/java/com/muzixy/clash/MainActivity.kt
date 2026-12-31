@@ -2,24 +2,33 @@ package com.muzixy.clash
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 
 /**
  * Android 壳主界面：系统 WebView 加载 Core 本机 HTTP 服务提供的共享 SPA。
  * 外链统一交给系统浏览器，深链统一派发 clash-deep-link 事件（与 09 规划 §2 #4/#10 对齐）。
+ *
+ * A-C4② 期间在 WebView 顶部叠加一个临时的原生「连接 / 断开」控制条，
+ * 用于真机验证 VPN + 嵌入式内核链路；A-U1 时由共享 SPA 的移动端 UI 取代。
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var vpnButton: Button
     private var coreListenHost = "127.0.0.1"
     private var coreListenPort = 17890
 
@@ -47,9 +56,59 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        setContentView(webView)
+        vpnButton = Button(this).apply {
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setOnClickListener { onVpnButtonClicked() }
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                vpnButton,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+            addView(
+                webView,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        setContentView(root)
         loadCorePage()
         handleDeepLink(intent)
+        // 调试通道：adb shell am start ... --ez auto-connect true 可触发与按钮一致的连接流程。
+        if (intent?.getBooleanExtra("auto-connect", false) == true) {
+            vpnButton.postDelayed({ onVpnButtonClicked() }, 600)
+        }
+    }
+
+    private fun onVpnButtonClicked() {
+        val engine = ClashCoreController.current()
+        if (engine != null && engine.kernelRunning()) {
+            ClashVpnService.stop(this)
+            vpnButton.postDelayed({ refreshVpnButton() }, 800)
+            return
+        }
+        val prepare = ClashVpnService.prepare(this)
+        if (prepare != null) {
+            startActivityForResult(prepare, REQUEST_VPN)
+            return
+        }
+        ClashVpnService.start(this)
+        vpnButton.postDelayed({ refreshVpnButton() }, 800)
+    }
+
+    private fun refreshVpnButton() {
+        val running = ClashCoreController.current()?.kernelRunning() == true
+        vpnButton.text = if (running) "■ 断开 VPN（内核运行中）" else "▶ 连接 VPN"
+        vpnButton.gravity = Gravity.CENTER
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refreshVpnButton()
     }
 
     @Deprecated("Deprecated in Java")
@@ -64,6 +123,9 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDeepLink(intent)
+        if (intent.getBooleanExtra("auto-connect", false)) {
+            vpnButton.postDelayed({ onVpnButtonClicked() }, 600)
+        }
     }
 
     override fun onDestroy() {

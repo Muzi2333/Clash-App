@@ -3,6 +3,7 @@ package com.muzixy.clash
 import android.content.Context
 import android.util.Log
 import com.muzixy.clashcore.mobile.Mobile
+import com.muzixy.clashcore.mobile.SocketProtector
 import org.json.JSONObject
 import java.io.File
 
@@ -30,6 +31,11 @@ object ClashCoreController {
         fun clearVpnFd()
         fun vpnFd(): Int
         fun vpnMtu(): Int
+        fun setSocketProtector(protector: SocketProtector)
+        fun clearSocketProtector()
+        fun startCore(configPath: String, fd: Int, mtu: Int): Boolean
+        fun stopKernel()
+        fun kernelRunning(): Boolean
     }
 
     fun initialize(context: Context): CoreEngine? {
@@ -93,5 +99,23 @@ object ClashCoreController {
         override fun clearVpnFd() = Mobile.clearVpnFd()
         override fun vpnFd(): Int = Mobile.vpnFd().toInt()
         override fun vpnMtu(): Int = Mobile.vpnMtu().toInt()
+        override fun setSocketProtector(protector: SocketProtector) = Mobile.setSocketProtector(protector)
+        override fun clearSocketProtector() = Mobile.clearSocketProtector()
+        override fun startCore(configPath: String, fd: Int, mtu: Int): Boolean =
+            try {
+                Mobile.startCore(configPath, fd.toLong(), mtu.toLong())
+                true
+            } catch (error: Exception) {
+                Log.e(TAG, "启动嵌入式内核失败: ${error.message}", error)
+                false
+            }
+        override fun stopKernel() {
+            try {
+                Mobile.stopKernel()
+            } catch (error: Exception) {
+                Log.w(TAG, "停止内核失败: ${error.message}")
+            }
+        }
+        override fun kernelRunning(): Boolean = Mobile.kernelRunning()
     }
 }
