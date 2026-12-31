@@ -2375,5 +2375,11 @@
   "下载完成后将自动校验签名并启动安装程序，期间请勿退出应用。": "The signature is verified and the installer starts automatically after download; do not exit the app.",
   "正在安装更新，应用即将重启…": "Installing update; the app will restart shortly…",
   "检查超时：GitHub 响应较慢，请检查网络或代理后重试": "Check timed out: GitHub responded slowly. Check your network or proxy and try again.",
-  "GitHub 响应较慢，请检查网络或代理后重试": "GitHub responded slowly. Check your network or proxy and try again."
+  "GitHub 响应较慢，请检查网络或代理后重试": "GitHub responded slowly. Check your network or proxy and try again.",
+  "可选，例如：https://example.com": "Optional, e.g. https://example.com",
+  "发现新版本": "Update available",
+  "确认更新": "Confirm update",
+  "稍后": "Later",
+  "更新完成后应用将自动重启，期间请勿退出应用。": "The app will restart automatically after the update. Do not exit during the update.",
+  "更新正在进行中，请稍候": "An update is already in progress. Please wait."
 }

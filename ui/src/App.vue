@@ -6,6 +6,7 @@ import { RefreshCw } from 'lucide-vue-next'
 import NavIcon from '@/components/NavIcon.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import PreflightBanner from '@/components/PreflightBanner.vue'
+import UpdateModal from '@/components/UpdateModal.vue'
 import LanguageSelect from '@/components/LanguageSelect.vue'
 import DashboardPage from '@/pages/DashboardPage.vue'
 import ProxiesPage from '@/pages/ProxiesPage.vue'
@@ -19,6 +20,7 @@ import BypassPage from '@/pages/BypassPage.vue'
 import { useBypassPagePreference } from '@/composables/useBypassPagePreference'
 import { useCoreHealth } from '@/composables/useCoreHealth'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
+import { useAppUpdateFlow } from '@/composables/useAppUpdateFlow'
 import { useFnosTheme } from '@/composables/useFnosTheme'
 import { api, APP_PREFIX } from '@/services/api'
 import { initDeepLinkListener } from '@/services/deep-link'
@@ -75,7 +77,8 @@ watch(current, () => {
 const activePage = computed(() => pages.find(item => item.name === current.value) || pages[0]!)
 watch([activePage, appDisplayName], () => setDocumentTitle(t(activePage.value.label)), { immediate: true })
 const { footer, refresh } = useCoreHealth()
-const { available: appUpdateAvailable, initialize: initializeAppUpdateNotice } = useAppUpdateNotice()
+const { available: appUpdateAvailable } = useAppUpdateNotice()
+const { checkOnStartup: checkAppUpdateOnStartup } = useAppUpdateFlow()
 useFnosTheme()
 let timer = 0
 let stopDeepLink: (() => void) | undefined
@@ -160,7 +163,8 @@ async function logout() {
 
 async function checkAppUpdateSilently() {
   try {
-    if (runtime.value.capabilities.appUpdates) await initializeAppUpdateNotice(appUpdateController.signal)
+    // 统一入口：Windows 走桌面更新器，其余平台走 Core 更新检查；有新版本时弹出更新弹窗。
+    await checkAppUpdateOnStartup(appUpdateController.signal)
   } catch {
     // 启动检查不打扰页面使用；用户仍可在设置中手动重试。
   }
@@ -235,5 +239,6 @@ onBeforeUnmount(() => {
     </section>
     <div id="page-footer" class="page-footer" />
   </main>
+  <UpdateModal />
   <ToastHost />
 </template>

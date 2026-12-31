@@ -391,9 +391,9 @@ onBeforeUnmount(() => {
       <input id="profile-remote-interval" v-model.number="form.intervalMinutes" type="number" min="5">
       <label for="profile-remote-url">{{ t("订阅 URL") }}</label>
       <input id="profile-remote-url" v-model="form.url" class="remote-wide" placeholder="https://...">
-      <label for="profile-remote-website">{{ t("订阅官网") }}<span class="remote-optional">{{ t("（可选）") }}</span></label>
+      <label for="profile-remote-website">{{ t("订阅官网") }}</label>
       <div class="remote-wide remote-website-field">
-        <input id="profile-remote-website" :value="form.website" :placeholder="t('例如：https://example.com')" inputmode="url" spellcheck="false" autocapitalize="none" @input="form.website = ($event.target as HTMLInputElement).value; onWebsiteInput()">
+        <input id="profile-remote-website" :value="form.website" :placeholder="t('可选，例如：https://example.com')" inputmode="url" spellcheck="false" autocapitalize="none" @input="form.website = ($event.target as HTMLInputElement).value; onWebsiteInput()">
         <p v-if="websiteAuto" class="profile-website-hint" role="status"><span aria-hidden="true">!</span>{{ t("已根据订阅地址自动识别，请确认官网地址") }}</p>
         <p v-else class="remote-field-help">{{ t("填写后会在配置列表显示“订阅充值官网”入口；可留空或随时修改。") }}</p>
       </div>

@@ -1,0 +1,130 @@
+import { computed, ref } from 'vue'
+import { api, errorMessage } from '@/services/api'
+import { formatBytes } from '@/services/format'
+import { runtime } from '@/services/runtime'
+import type { AppUpdateInfo, ManagerSettings } from '@/types/api'
+import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
+import { useAppInstall } from '@/composables/useAppInstall'
+import { useWindowsUpdate } from '@/composables/useWindowsUpdate'
+
+// 全局单例：启动检查与设置页“立即更新”共用同一个弹窗与安装状态。
+const modalOpen = ref(false)
+const actionError = ref('')
+
+export function useAppUpdateFlow() {
+  const notice = useAppUpdateNotice()
+  const windowsUpdate = useWindowsUpdate()
+  const appInstall = useAppInstall()
+
+  const info = computed<AppUpdateInfo>(() => notice.info.value)
+  const isWindows = computed(() => runtime.value.platform === 'windows')
+  const latestVersion = computed(() => String(info.value.latest?.tag || info.value.latest?.name || '').replace(/^v/i, ''))
+  const currentVersion = computed(() => String(info.value.currentVersion || runtime.value.version || '').replace(/^v/i, ''))
+  const installing = computed(() => (isWindows.value ? windowsUpdate.installing.value : appInstall.active.value))
+  const percent = computed(() => {
+    if (isWindows.value) return windowsUpdate.percent.value
+    const value = appInstall.status.value.progress
+    return typeof value === 'number' ? value : -1
+  })
+  const stageLabel = computed(() => {
+    if (isWindows.value) return windowsUpdate.stageLabel.value
+    const stage = appInstall.status.value.stage
+    return ({
+      queued: '正在准备更新…',
+      downloading: '正在下载更新…',
+      verifying: '正在校验更新包…',
+      installing: '正在安装更新，应用即将重启…',
+      restarting: '正在安装更新，应用即将重启…',
+      success: '更新完成',
+      error: '更新失败',
+    } as Record<string, string>)[stage] || '正在准备更新…'
+  })
+  const detail = computed(() => {
+    if (isWindows.value) {
+      const total = windowsUpdate.progress.value.total
+      return total ? `${formatBytes(windowsUpdate.progress.value.downloaded || 0)} / ${formatBytes(total)}` : ''
+    }
+    const status = appInstall.status.value
+    return status.total ? `${formatBytes(status.downloaded || 0)} / ${formatBytes(status.total)}` : ''
+  })
+  const errorText = computed(() => {
+    if (actionError.value) return actionError.value
+    if (!isWindows.value && appInstall.status.value.stage === 'error') return appInstall.status.value.error || appInstall.reason.value || '更新失败'
+    return ''
+  })
+
+  function openUpdateModal() {
+    actionError.value = ''
+    modalOpen.value = true
+    // 从设置页“立即更新”进入时，如果尚未拿到详细版本信息，后台补充检查一次供弹窗展示。
+    if (isWindows.value && !notice.info.value.latest?.tag) {
+      void windowsUpdate.check(false).then(result => notice.applyResult(result)).catch(() => undefined)
+    }
+  }
+
+  function closeUpdateModal() {
+    if (installing.value) return
+    modalOpen.value = false
+    actionError.value = ''
+  }
+
+  async function confirmUpdate() {
+    if (installing.value) return
+    actionError.value = ''
+    if (isWindows.value) {
+      try {
+        await windowsUpdate.install()
+      } catch (cause) {
+        actionError.value = errorMessage(cause)
+      }
+      return
+    }
+    if (appInstall.supported.value === null) {
+      try {
+        await appInstall.refresh()
+      } catch (cause) {
+        actionError.value = errorMessage(cause)
+        return
+      }
+    }
+    const tag = info.value.latest?.tag
+    if (appInstall.supported.value === true && tag) {
+      await appInstall.start(tag)
+      if (appInstall.status.value.stage === 'error') actionError.value = appInstall.status.value.error || '更新失败'
+      return
+    }
+    const url = info.value.latest?.asset?.url || info.value.latest?.htmlUrl
+    if (url) window.open(url, '_blank', 'noopener')
+    modalOpen.value = false
+  }
+
+  // 启动时检查：Windows 走 Tauri 更新器，其余平台沿用 Core 更新检查；发现新版本自动弹出更新弹窗。
+  async function checkOnStartup(signal?: AbortSignal) {
+    try {
+      if (runtime.value.platform === 'windows') {
+        let enabled = true
+        try {
+          const settings = await api<ManagerSettings>('/api/settings', { signal })
+          enabled = settings.notifyAppUpdates !== false
+        } catch { /* 读取设置失败时按默认“开启更新提示”处理 */ }
+        notice.setEnabled(enabled)
+        if (!enabled) return null
+        const result = await windowsUpdate.check(false)
+        notice.applyResult(result)
+        if (result.updateAvailable === true && result.sourceConfigured !== false) openUpdateModal()
+        return result
+      }
+      if (runtime.value.capabilities.appUpdates) {
+        const result = await notice.initialize(signal)
+        if (result?.updateAvailable === true) openUpdateModal()
+        return result
+      }
+    } catch { /* 启动检查失败不打扰使用 */ }
+    return null
+  }
+
+  return {
+    open: modalOpen, info, latestVersion, currentVersion, installing, percent, stageLabel, detail,
+    errorText, isWindows, openUpdateModal, closeUpdateModal, confirmUpdate, checkOnStartup,
+  }
+}
