@@ -93,5 +93,16 @@ export function initDeepLinkListener(onSubscription: (sub: DeepLinkSubscription)
     }
   }).catch(() => {})
 
+  // Android 外壳：冷启动时 WebView 事件可能早于页面监听器，主动向 JS Bridge 拉取一次。
+  const android = (window as unknown as { ClashAndroid?: { consumeDeepLink?: () => string } }).ClashAndroid
+  if (android?.consumeDeepLink) {
+    try {
+      const raw = android.consumeDeepLink()
+      if (raw) handle(raw)
+    } catch {
+      // 桥接不可用时忽略
+    }
+  }
+
   return () => window.removeEventListener(DEEP_LINK_EVENT, handleEvent)
 }

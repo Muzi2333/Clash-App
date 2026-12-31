@@ -113,11 +113,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingDeepLink: String? = null
+
     private fun handleDeepLink(intent: Intent?) {
         val raw = intent?.data?.toString() ?: return
         if (!raw.startsWith("clash:")) return
-        val safe = JSONObject().put("url", raw).toString().replace("\\", "\\\\").replace("'", "\\'")
-        webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('clash-deep-link', { detail: '$safe' }));", null)
+        pendingDeepLink = raw
+        // 直接派发原始 URL 字符串，与前端 services/deep-link.ts 的 parseSubscriptionDeepLink 对齐；
+        // JSONObject.quote 负责转义，避免 URL 中的引号破坏脚本。
+        val quoted = JSONObject.quote(raw)
+        webView.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('clash-deep-link', { detail: $quoted }));",
+            null,
+        )
     }
 
     private inner class ClashAndroidBridge {
@@ -143,6 +151,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun stopVpn() = ClashVpnService.stop(this@MainActivity)
+
+        @JavascriptInterface
+        fun consumeDeepLink(): String {
+            val value = pendingDeepLink ?: return ""
+            pendingDeepLink = null
+            return value
+        }
     }
 
     companion object {

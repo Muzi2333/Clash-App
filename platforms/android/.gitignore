@@ -1,0 +1,6 @@
+# gomobile 生成的 Core AAR 不提交仓库，由构建流程按 S-A1 文档生成
+app/libs/
+app/src/main/assets/public/
+.gradle/
+build/
+local.properties
