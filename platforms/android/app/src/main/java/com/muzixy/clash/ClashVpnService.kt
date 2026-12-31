@@ -80,6 +80,10 @@ class ClashVpnService : VpnService(), SocketProtector {
             addDnsServer("223.5.5.5")
             addRoute("0.0.0.0", 0)
             addRoute("::", 0)
+            // 把自身应用排除出 VPN 路由（CMFA 同款防回环思路）：
+            // 1) 壳自身的流量（订阅/Geo 资产下载等）直接走物理网络，不依赖内核 DNS；
+            // 2) 内核（同进程）的代理出站也因此天然走底层网络，防止回环。
+            addDisallowedApplication(packageName)
         }.establish()
     } catch (error: Exception) {
         Log.e(TAG, "establish() 异常: ${error.message}", error)
