@@ -13,7 +13,7 @@ ${StrStr}
 !macro NSIS_HOOK_PREINSTALL
   ; 复制文件前先处理正在运行的 Clash：C（程序优雅退出）→ B（用户确认后强制退出）→ A（提示手动处理）。
   ; 直接展开在 Section 内，位于模板内置 CheckIfAppIsRunning 之前；全部失败时会 Abort 中止安装。
-  !insertmacro ClashStopRunningAppBody
+  !insertmacro ClashStopRunningAppBody Install
 !macroend
 
 ; PREFINISHPAGE 展开在 MUI_PAGE_FINISH 定义处（页面定义阶段，非 Section 上下文），
@@ -29,7 +29,7 @@ ${StrStr}
 
 !macro NSIS_HOOK_PREUNINSTALL
   ; 卸载删除文件前同样走 C → B → A，避免“权限不足，无法关闭 Clash”直接中止卸载。
-  !insertmacro ClashStopRunningAppBody
+  !insertmacro ClashStopRunningAppBody Uninstall
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
@@ -61,88 +61,75 @@ ${LABEL}_done:
 ; 等待主程序与 sidecar 文件句柄真正释放。Tauri 更新器 kill() 不等待进程退出，
 ; 安装器前置进程检测可能刚好错过正在退出的 clash-core.exe，导致解压覆盖时报
 ; “无法打开要写入的文件 ...\clash-core.exe”。这里显式探测写权限并补一次强杀。
-; 返回：$0 = 0 可写，1 = 仍被占用。
-Function ClashWaitForFilesUnlocked
+; 宏体直接展开在 Section 内（卸载段不能用普通 Function 调用），用 PREFIX 隔离标签。
+!macro ClashStopRunningAppBody PREFIX
   Push $0
   Push $1
   Push $2
   Push $3
   Push $R0
-  StrCpy $3 0
-  ClashUnlockLoop:
-    StrCpy $1 0
-    !insertmacro ClashCheckWritableFile "$INSTDIR\clash.exe" ClashUnlockShell
-    !insertmacro ClashCheckWritableFile "$INSTDIR\clash-core.exe" ClashUnlockCore
-    StrCmp $1 0 ClashUnlockOk
-    IntCmp $3 20 ClashUnlockFailed ClashUnlockRetry ClashUnlockRetry
-  ClashUnlockRetry:
-    IntCmp $3 0 ClashUnlockForceFirst ClashUnlockCheckSecond ClashUnlockCheckSecond
-  ClashUnlockForceFirst:
-    nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
-    Pop $0
-    Pop $1
-    Goto ClashUnlockSleep
-  ClashUnlockCheckSecond:
-    IntCmp $3 10 ClashUnlockForceSecond ClashUnlockSleep ClashUnlockSleep
-  ClashUnlockForceSecond:
-    nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
-    Pop $0
-    Pop $1
-  ClashUnlockSleep:
-    System::Call 'kernel32::Sleep(i 200)'
-    IntOp $3 $3 + 1
-    Goto ClashUnlockLoop
-  ClashUnlockOk:
-    StrCpy $0 0
-    Goto ClashUnlockDone
-  ClashUnlockFailed:
-    StrCpy $0 1
-  ClashUnlockDone:
-  Pop $R0
-  Pop $3
-  Pop $2
-  Pop $1
-FunctionEnd
 
-!macro ClashStopRunningAppBody
-  Push $0
-  Push $1
-
-  IfFileExists "$INSTDIR\clash.exe" 0 clash_stop_done
+  IfFileExists "$INSTDIR\clash.exe" 0 ${PREFIX}_stop_done
 
   ; C：先尝试让程序优雅退出（关闭系统代理、释放 TUN、停止内核与 sidecar）。
   nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=graceful'
   Pop $0 ; return value
   Pop $1 ; output
-  StrCmp $0 "0" clash_stop_unlock
+  StrCmp $0 "0" ${PREFIX}_stop_unlock
 
   ; 静默 (/S) 或被动 (/P) 安装不能等待用户点按钮：直接进入强制退出。
-  IfSilent clash_stop_force
-  StrCmp $PassiveMode "1" clash_stop_force
+  IfSilent ${PREFIX}_stop_force
+  StrCmp $PassiveMode "1" ${PREFIX}_stop_force
 
   ; B：优雅退出超时或失败，明确询问用户是否强制退出并继续。
-  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Clash 正在运行$\r$\n$\r$\n安装/卸载程序需要先退出 Clash 才能继续，避免覆盖失败或重复启动。$\r$\n程序会先关闭系统代理与 TUN，再安全退出 Clash。$\r$\n$\r$\n点击「确定」：退出 Clash 并继续。若 Clash 未响应，将强制结束进程（可能导致未保存的更改丢失）。$\r$\n点击「取消」：中止安装或卸载，不对现有文件做任何修改。" IDOK clash_stop_force IDCANCEL clash_stop_cancel
+  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Clash 正在运行$\r$\n$\r$\n安装/卸载程序需要先退出 Clash 才能继续，避免覆盖失败或重复启动。$\r$\n程序会先关闭系统代理与 TUN，再安全退出 Clash。$\r$\n$\r$\n点击「确定」：退出 Clash 并继续。若 Clash 未响应，将强制结束进程（可能导致未保存的更改丢失）。$\r$\n点击「取消」：中止安装或卸载，不对现有文件做任何修改。" IDOK ${PREFIX}_stop_force IDCANCEL ${PREFIX}_stop_cancel
 
-  clash_stop_force:
+  ${PREFIX}_stop_force:
     nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
     Pop $0
     Pop $1
-    StrCmp $0 "0" clash_stop_unlock
+    StrCmp $0 "0" ${PREFIX}_stop_unlock
 
     ; A：仍无法关闭（权限不足或进程无响应），给出明确的手动处理指引并中止。
     MessageBox MB_OK|MB_ICONSTOP "无法关闭正在运行的 Clash（权限不足或进程无响应）。$\r$\n$\r$\n请在任务管理器中结束 clash.exe 和 clash-core.exe，或重启电脑后再重试。$\r$\n安装/卸载已中止，未修改任何文件。"
     Abort
 
-  clash_stop_cancel:
+  ${PREFIX}_stop_cancel:
     Abort
 
-  clash_stop_unlock:
-    Call ClashWaitForFilesUnlocked
-    StrCmp $0 "0" clash_stop_done
+  ${PREFIX}_stop_unlock:
+    StrCpy $3 0
+  ${PREFIX}_unlock_loop:
+    StrCpy $1 0
+    !insertmacro ClashCheckWritableFile "$INSTDIR\clash.exe" ${PREFIX}_Shell
+    !insertmacro ClashCheckWritableFile "$INSTDIR\clash-core.exe" ${PREFIX}_Core
+    StrCmp $1 0 ${PREFIX}_unlock_ok
+    IntCmp $3 20 ${PREFIX}_unlock_failed ${PREFIX}_unlock_retry ${PREFIX}_unlock_retry
+  ${PREFIX}_unlock_retry:
+    IntCmp $3 0 ${PREFIX}_unlock_force_first ${PREFIX}_unlock_check_second ${PREFIX}_unlock_check_second
+  ${PREFIX}_unlock_force_first:
+    nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
+    Pop $0
+    Pop $1
+    Goto ${PREFIX}_unlock_sleep
+  ${PREFIX}_unlock_check_second:
+    IntCmp $3 10 ${PREFIX}_unlock_force_second ${PREFIX}_unlock_sleep ${PREFIX}_unlock_sleep
+  ${PREFIX}_unlock_force_second:
+    nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
+    Pop $0
+    Pop $1
+  ${PREFIX}_unlock_sleep:
+    System::Call 'kernel32::Sleep(i 200)'
+    IntOp $3 $3 + 1
+    Goto ${PREFIX}_unlock_loop
+  ${PREFIX}_unlock_failed:
     MessageBox MB_OK|MB_ICONSTOP "Clash 程序文件仍被占用，无法完成安装/卸载。$\r$\n$\r$\n请在任务管理器中结束 clash.exe 和 clash-core.exe，或重启电脑后再重试。$\r$\n安装/卸载已中止，未修改任何文件。"
     Abort
-
-  clash_stop_done:
+  ${PREFIX}_unlock_ok:
+  ${PREFIX}_stop_done:
+  Pop $R0
+  Pop $3
+  Pop $2
   Pop $1
   Pop $0
 !macroend
