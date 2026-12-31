@@ -216,6 +216,15 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopVpn() = ClashVpnService.stop(this@MainActivity)
 
+        /** 配置变更后重启 VPN：TUN fd 一次性，stop（释放 fd）→ 延迟重新 establish 加载新配置。 */
+        @JavascriptInterface
+        fun restartVpn() {
+            ClashVpnService.stop(this@MainActivity)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                ClashVpnService.start(this@MainActivity)
+            }, 1500)
+        }
+
         @JavascriptInterface
         fun consumeDeepLink(): String {
             val value = pendingDeepLink ?: return ""

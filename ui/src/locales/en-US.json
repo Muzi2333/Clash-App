@@ -2381,5 +2381,6 @@
   "确认更新": "Confirm update",
   "稍后": "Later",
   "更新完成后应用将自动重启，期间请勿退出应用。": "The app will restart automatically after the update. Do not exit during the update.",
-  "更新正在进行中，请稍候": "An update is already in progress. Please wait."
+  "更新正在进行中，请稍候": "An update is already in progress. Please wait.",
+  "Restarting VPN to apply the new configuration…": "Restarting VPN to apply the new configuration…"
 }
