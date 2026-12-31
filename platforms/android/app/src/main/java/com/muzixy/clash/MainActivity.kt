@@ -63,8 +63,10 @@ class MainActivity : AppCompatActivity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // 让内容避开状态栏，避免顶部连接按钮被任务栏遮挡。
+            fitsSystemWindows = true
             addView(
-                vpnButton,
+                vpnButton.apply { setPadding(paddingLeft, paddingTop + 12, paddingRight, paddingBottom + 12) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
             addView(

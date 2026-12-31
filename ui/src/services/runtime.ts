@@ -74,8 +74,8 @@ export const runtime = shallowRef<RuntimeInfo>({
 })
 export const appDisplayName = computed(() => runtime.value.displayName || 'Clash')
 
-// 宿主网关（fnOS）与桌面外壳内嵌（Windows）由外部接管登录，界面不显示退出登录。
-export const showsLogout = computed(() => !['fnos', 'windows'].includes(runtime.value.platform))
+// 宿主网关（fnOS）与桌面/移动外壳（Windows、Android）由外部接管登录，界面不显示退出登录。
+export const showsLogout = computed(() => !['fnos', 'windows', 'android'].includes(runtime.value.platform))
 
 // fnOS 宿主提供主题与语言 SDK，仅在原生外壳内可用。
 export const usesHostSdk = computed(() => runtime.value.platform === 'fnos')
