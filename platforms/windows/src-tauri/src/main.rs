@@ -3,6 +3,7 @@
 mod autostart;
 mod core_control;
 mod deep_link;
+mod shutdown;
 mod sidecars;
 mod stale_cleanup;
 mod tray;
@@ -13,6 +14,12 @@ use tauri::Manager;
 use sidecars::{spawn_sidecars, wait_for_web, SidecarState};
 
 fn main() {
+    // 安装器 / 卸载器子命令：请求正在运行的实例优雅退出，或按安装目录精确结束残留进程。
+    // 必须在 Tauri 启动前处理，避免启动第二个界面实例。
+    #[cfg(windows)]
+    if let Some(mode) = shutdown::installer_stop_mode() {
+        std::process::exit(shutdown::run_installer_stop(mode));
+    }
     tauri::Builder::default()
         // 单实例必须是第一个插件：第二个实例把 clash:// 深链等参数交给首个实例后退出。
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -50,6 +57,10 @@ fn main() {
 
             let _ = tray::build_tray(app.handle());
 
+            // 安装器优雅退出事件 + 关机/注销快速关闭系统代理与 TUN。
+            #[cfg(windows)]
+            shutdown::install(app.handle());
+
             // 深链监听在 WebView 加载前注册；冷启动 URL 由前端挂载后主动补拉 get_current。
             deep_link::setup(app);
 
@@ -69,9 +80,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to build Clash")
         .run(|app, event| {
-            // 退出兜底：无论从托盘、系统注销还是其它路径退出，都在事件循环
-            // 结束前显式终止 sidecar（RunEvent::Exit 时托管状态尚未释放）。
+            // 退出兜底：无论从托盘、系统注销还是其它路径退出，都先关闭系统代理与 TUN，
+            // 再显式终止 sidecar（RunEvent::Exit 时托管状态尚未释放）。
             if let tauri::RunEvent::Exit = event {
+                #[cfg(windows)]
+                shutdown::cleanup_network(1500);
                 sidecars::shutdown_all(app);
             }
         });

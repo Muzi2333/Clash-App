@@ -11,6 +11,9 @@
 ${StrStr}
 
 !macro NSIS_HOOK_PREINSTALL
+  ; 复制文件前先处理正在运行的 Clash：C（程序优雅退出）→ B（用户确认后强制退出）→ A（提示手动处理）。
+  ; 直接展开在 Section 内，位于模板内置 CheckIfAppIsRunning 之前；全部失败时会 Abort 中止安装。
+  !insertmacro ClashStopRunningAppBody
 !macroend
 
 ; PREFINISHPAGE 展开在 MUI_PAGE_FINISH 定义处（页面定义阶段，非 Section 上下文），
@@ -25,9 +28,57 @@ ${StrStr}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; 卸载删除文件前同样走 C → B → A，避免“权限不足，无法关闭 Clash”直接中止卸载。
+  !insertmacro ClashStopRunningAppBody
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+!macroend
+
+; ---------------------------------------------------------------------------
+; 安装/卸载前安全关闭 Clash（C → B → A）
+;
+; clash.exe 以管理员运行（requireAdministrator），旧模板用 Restart Manager 以普通权限
+; 调用会直接被拒绝。这里改为调用项目自带的子命令（安装器模板已 RequestExecutionLevel admin）：
+;   --clash-installer-stop=graceful  通过命名事件请求实例关闭代理/TUN 并优雅退出（约 9 秒）
+;   --clash-installer-stop=force     优雅失败后按安装目录精确结束 clash.exe / clash-core.exe / 托管内核
+; 全部失败后中止安装并提示手动处理，绝不在文件仍被占用时继续覆盖。
+; ---------------------------------------------------------------------------
+!macro ClashStopRunningAppBody
+  Push $0
+  Push $1
+
+  IfFileExists "$INSTDIR\clash.exe" 0 clash_stop_done
+
+  ; C：先尝试让程序优雅退出（关闭系统代理、释放 TUN、停止内核与 sidecar）。
+  nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=graceful'
+  Pop $0 ; return value
+  Pop $1 ; output
+  StrCmp $0 "0" clash_stop_done
+
+  ; 静默 (/S) 或被动 (/P) 安装不能等待用户点按钮：直接进入强制退出。
+  IfSilent clash_stop_force
+  StrCmp $PassiveMode "1" clash_stop_force
+
+  ; B：优雅退出超时或失败，明确询问用户是否强制退出并继续。
+  MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Clash 正在运行$\r$\n$\r$\n安装/卸载程序需要先退出 Clash 才能继续，避免覆盖失败或重复启动。$\r$\n程序会先关闭系统代理与 TUN，再安全退出 Clash。$\r$\n$\r$\n点击「确定」：退出 Clash 并继续。若 Clash 未响应，将强制结束进程（可能导致未保存的更改丢失）。$\r$\n点击「取消」：中止安装或卸载，不对现有文件做任何修改。" IDOK clash_stop_force IDCANCEL clash_stop_cancel
+
+  clash_stop_force:
+    nsExec::ExecToStack '"$INSTDIR\clash.exe" --clash-installer-stop=force'
+    Pop $0
+    Pop $1
+    StrCmp $0 "0" clash_stop_done
+
+    ; A：仍无法关闭（权限不足或进程无响应），给出明确的手动处理指引并中止。
+    MessageBox MB_OK|MB_ICONSTOP "无法关闭正在运行的 Clash（权限不足或进程无响应）。$\r$\n$\r$\n请在任务管理器中结束 clash.exe 和 clash-core.exe，或重启电脑后再重试。$\r$\n安装/卸载已中止，未修改任何文件。"
+    Abort
+
+  clash_stop_cancel:
+    Abort
+
+  clash_stop_done:
+  Pop $1
+  Pop $0
 !macroend
 
 ; 递归刷新一个目录（及其一级子目录）里的 Clash 快捷方式；不创建或删除快捷方式。

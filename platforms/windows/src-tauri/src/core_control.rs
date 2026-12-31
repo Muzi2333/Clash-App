@@ -100,3 +100,16 @@ pub fn stop_core() -> Result<(), String> {
         Err(format!("停止内核失败 (HTTP {status}): {body}"))
     }
 }
+
+/// 快速网络回收（退出/关机/安装前）：关闭系统代理并停止托管内核（释放 TUN）。
+/// helper 不会修改持久化的代理意图，下次启动仍会按用户原设置恢复。
+pub fn shutdown_cleanup(budget_ms: u64) -> Result<String, String> {
+    let timeout = Duration::from_millis(budget_ms.clamp(300, 5000));
+    let (status, body) = request("POST", "/shutdown/cleanup", "{}", timeout)
+        .map_err(|e| format!("连接 Helper 失败: {e}"))?;
+    if (200..300).contains(&status) {
+        Ok(body)
+    } else {
+        Err(format!("清理网络失败 (HTTP {status}): {body}"))
+    }
+}
