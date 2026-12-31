@@ -150,6 +150,35 @@ watch(liveTunState, state => {
   }
 })
 const icons = ref<AppIconsResponse>({}), selectedIcon = ref('cat-orbit'), tunSupported = ref(true), tunSupportText = ref('当前 Mihomo 具备 TUN 所需权限，可直接启用')
+const autostartEnabled = ref(false), autostartBusy = ref(false), autostartLoading = ref(false), autostartError = ref('')
+async function loadAutostart() {
+  if (runtime.value.platform !== 'windows') return
+  autostartLoading.value = true
+  try {
+    autostartEnabled.value = await invokeWindowsUpdater<boolean>('get_autostart_enabled')
+    autostartError.value = ''
+  } catch (cause) {
+    autostartError.value = errorMessage(cause)
+  } finally { autostartLoading.value = false }
+}
+async function toggleAutostart(next: boolean) {
+  if (runtime.value.platform !== 'windows' || autostartBusy.value) return
+  const previous = autostartEnabled.value
+  autostartEnabled.value = next
+  autostartBusy.value = true
+  autostartError.value = ''
+  try {
+    autostartEnabled.value = await invokeWindowsUpdater<boolean>('set_autostart_enabled', { enabled: next })
+  } catch (cause) {
+    autostartEnabled.value = previous
+    autostartError.value = errorMessage(cause)
+    notify(autostartError.value, true)
+  } finally { autostartBusy.value = false }
+}
+function onAutostartChanged(event: Event) {
+  const detail = (event as CustomEvent<unknown>).detail
+  if (typeof detail === 'boolean') { autostartEnabled.value = detail; autostartError.value = '' }
+}
 const geo = ref<GeoStatus>({}), geoForm = reactive({ autoUpdate: false, updateInterval: 24 }), geoBusy = ref(''), geoState = ref<'idle' | 'saving' | 'updating' | 'success' | 'error'>('idle'), geoMessage = ref('')
 const dnsText = reactive({ defaultNameserver: '', nameserver: '', fallback: '', proxyServerNameserver: '', directNameserver: '', fakeIpFilter: '', nameserverPolicy: '', fallbackIpCidr: '', fallbackDomain: '', hosts: '' })
 const netSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { progressEndpoint: '/api/network/settings/status', mergePending: true, onSaved: result => {
@@ -182,7 +211,7 @@ const allCategories: Array<{ key: Section; title: string; description: string }>
   { key: 'dns', title: 'DNS 与解析', description: 'Mihomo DNS、解析服务器、Fake IP、回退策略与 Hosts' },
   { key: 'tun', title: '虚拟网卡(TUN)设置', description: 'TUN 详细参数与系统流量接管' },
   { key: 'advanced', title: '环境变量设置', description: '管理系统登录与 Shell 的代理环境变量' },
-  { key: 'behavior', title: '其他设置', description: '软件图标、应用外观与日志显示' },
+  { key: 'behavior', title: '平台设置', description: '平台专属设置与日志显示' },
   { key: 'bypass', title: '旁路由', description: '控制旁路由菜单与页面检查' },
   { key: 'update', title: '更新设置', description: '应用版本、检查更新与更新提示' },
 ]
@@ -274,12 +303,13 @@ const settingSearchCatalog: Array<SettingsSearchEntry & { section: Section; tab:
   {"section": "advanced", "tab": "", "label": "登录 Shell", "selector": "[data-setting=\"setting-proxyForm-targets-profile\"]", "keywords": "profile"},
   {"section": "advanced", "tab": "", "label": "Bash 交互环境", "selector": "[data-setting=\"setting-proxyForm-targets-bashrc\"]", "keywords": "bashrc"},
   {"section": "advanced", "tab": "", "label": "代理绕过设置", "selector": "#proxy-bypass-input", "keywords": "NO_PROXY"},
+  {"section": "behavior", "tab": "", "label": "随 Windows 启动", "selector": "[data-setting=\"setting-platform-autostart\"]", "keywords": "开机自启 自启 启动 Windows autostart startup"},
   {"section": "behavior", "tab": "", "label": "日志显示", "selector": ".log-display-settings", "keywords": "日志 行数 性能"},
   {"section": "behavior", "tab": "", "label": "软件图标", "selector": ".app-icon-settings", "keywords": "icon 外观"},
   {"section": "bypass", "tab": "", "label": "显示旁路由菜单", "selector": "#bypass-page-preference", "keywords": "旁路由 菜单 检查 显示 隐藏 bypassPageEnabled"},
   {"section": "update", "tab": "", "label": "更新设置", "selector": ".update-panel", "keywords": "版本 应用 更新 通知"},
 ]
-const settingSearchEntries = computed<SettingsSearchEntry[]>(() => [...settingSearchCatalog.filter(item => categories.value.some(category => category.key === item.section)).map(item => ({
+const settingSearchEntries = computed<SettingsSearchEntry[]>(() => [...settingSearchCatalog.filter(item => categories.value.some(category => category.key === item.section) && (item.label !== '软件图标' || runtime.value.capabilities.appIcons) && (item.label !== '随 Windows 启动' || runtime.value.platform === 'windows')).map(item => ({
   ...item, path: [t(categoryLabels[item.section]), t((item.section === 'core' ? coreTabs : item.section === 'dns' ? dnsTabs : []).find(tab => tab.key === item.tab)?.label || '')].filter(Boolean).join(' › '),
 })), { section: 'language', tab: '', label: '界面语言', selector: '.language-select .app-select', keywords: 'language locale system English', path: t('设置') }])
 let searchHighlightTimer: ReturnType<typeof setTimeout> | undefined
@@ -330,7 +360,7 @@ function mappings(value: string, kind: 'dns' | 'hosts'): DnsMapping[] | HostMapp
 function syncDnsText() {
   dnsText.defaultNameserver = list(network.dns.defaultNameserver); dnsText.nameserver = list(network.dns.nameserver); dnsText.fallback = list(network.dns.fallback); dnsText.proxyServerNameserver = list(network.dns.proxyServerNameserver); dnsText.directNameserver = list(network.dns.directNameserver); dnsText.fakeIpFilter = list(network.dns.fakeIpFilter); dnsText.nameserverPolicy = network.dns.nameserverPolicy.map(item => `${item.matcher} = ${item.servers.join('; ')}`).join('\n'); dnsText.fallbackIpCidr = list(network.dns.fallbackIpCidr); dnsText.fallbackDomain = list(network.dns.fallbackDomain); dnsText.hosts = network.dns.hosts.map(item => `${item.host} = ${item.values.join('; ')}`).join('\n')
 }
-const categoryLabels: Record<Section, string> = { core: '内核管理', network: '网络与端口', dns: 'DNS 与解析', tun: '虚拟网卡(TUN)设置', advanced: '环境变量设置', behavior: '其他设置', bypass: '旁路由', update: '更新设置' }
+const categoryLabels: Record<Section, string> = { core: '内核管理', network: '网络与端口', dns: 'DNS 与解析', tun: '虚拟网卡(TUN)设置', advanced: '环境变量设置', behavior: '平台设置', bypass: '旁路由', update: '更新设置' }
 function selectSection(section: Section) {
   open.value = section
   document.querySelector<HTMLElement>('.content')?.scrollTo({ top: 0 })
@@ -522,7 +552,7 @@ const resources = createSettingsLoader({
     geo.value = value; Object.assign(geoForm, { autoUpdate: value.settings?.autoUpdate === true, updateInterval: Number(value.settings?.updateInterval || 24) })
   },
 })
-const requiredResources = computed(() => settingsResources(open.value, coreTab.value))
+const requiredResources = computed(() => settingsResources(open.value, coreTab.value).filter(key => key !== 'icons' || runtime.value.capabilities.appIcons))
 const loading = computed(() => requiredResources.value.some(key => resources.state[key].pending || !resources.state[key].ready && !resources.state[key].error))
 const error = computed(() => requiredResources.value.map(key => resources.state[key].error).filter(Boolean).join('；'))
 async function load(force = true) { await resources.load(requiredResources.value, force) }
@@ -609,7 +639,7 @@ async function checkAppUpdate() {
       void refreshReleaseCatalog()
     } else if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
     else notify('当前已经是最新版本')
-  } catch (cause) { notify(errorMessage(cause), true) }
+  } catch (cause) { notify(`检查更新失败：${errorMessage(cause)}`, true) }
   finally { busy.value = '' }
 }
 async function clearAppInstallFailure() {
@@ -635,7 +665,7 @@ async function installAppUpdate() {
     try {
       await invokeWindowsUpdater<void>('install_app_update')
     } catch (cause) {
-      notify(errorMessage(cause), true)
+      notify(`更新失败：${errorMessage(cause)}`, true)
     } finally {
       installingNativeUpdate.value = false
       busy.value = ''
@@ -785,6 +815,7 @@ async function initialize() {
   if (!categories.value.some(category => category.key === open.value)) open.value = 'core'
   await load(false)
   if (open.value === 'update') void initializeReleaseCatalog()
+  if (open.value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
 }
 async function refreshPage() {
   await load()
@@ -794,10 +825,24 @@ async function refreshPage() {
   }
 }
 defineExpose({ refreshPage })
-watch(open, value => { if (value === 'update') void initializeReleaseCatalog() })
-function refreshLogDisplayOnFocus() { if (open.value === 'behavior') void loadLogDisplayLimit().catch(() => {}) }
-onMounted(() => { void initialize(); window.addEventListener('focus', refreshLogDisplayOnFocus) })
-onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFocus))
+watch(open, value => {
+  if (value === 'update') void initializeReleaseCatalog()
+  if (value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
+})
+function refreshPlatformOnFocus() {
+  if (open.value !== 'behavior') return
+  void loadLogDisplayLimit().catch(() => {})
+  if (runtime.value.platform === 'windows') void loadAutostart()
+}
+onMounted(() => {
+  void initialize()
+  window.addEventListener('focus', refreshPlatformOnFocus)
+  window.addEventListener('clash-autostart-changed', onAutostartChanged)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshPlatformOnFocus)
+  window.removeEventListener('clash-autostart-changed', onAutostartChanged)
+})
 </script>
 
 <template>
@@ -995,7 +1040,11 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
           </div>
 
           <div v-else-if="category.key === 'behavior'" class="settings-accordion-panel">
-            <div class="log-display-settings"><div class="section-head"><h2>{{ t('日志显示') }}</h2></div>
+    <div v-if="runtime.platform === 'windows'" class="platform-autostart-settings">
+      <SettingToggle data-setting="setting-platform-autostart" :model-value="autostartEnabled" :title="t('随 Windows 启动')" :description="t('登录 Windows 后自动启动本应用，与托盘“开机自启”同步')" :disabled="autostartBusy || autostartLoading" @update:model-value="toggleAutostart" />
+      <p v-if="autostartError" class="error" role="alert">{{ autostartError }}</p>
+    </div>
+    <div class="log-display-settings"><div class="section-head"><h2>{{ t('日志显示') }}</h2></div>
               <div class="log-display-row"><label for="log-display-limit">{{ t('显示行数') }}</label><AppSelect id="log-display-limit" :disabled="logDisplayLoading || logDisplaySaving || !logDisplayReady" :model-value="logDisplayLimit" :options="logLineOptions.map(value => ({ value, label: value + ' ' + t('行') }))" @update:model-value="saveLogDisplayLimit" /></div>
               <p v-if="logDisplaySaving" class="hint" role="status">{{ t('保存中…') }}</p>
               <p v-if="logDisplayError" class="error" role="alert">{{ logDisplayError }}</p>
@@ -1089,6 +1138,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
 
 <style scoped>
 .install-recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.platform-autostart-settings { margin: 0 0 24px; }
 .log-display-settings { margin: 0 0 24px; }
 .log-display-settings .section-head { margin-bottom: 10px; }
 .log-display-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 360px; }

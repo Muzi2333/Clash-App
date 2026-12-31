@@ -1,9 +1,24 @@
+use std::sync::Mutex;
+
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
-use tauri_plugin_autostart::ManagerExt;
+use tauri::{AppHandle, Manager, Wry};
 
-use crate::{core_control, updater};
+use crate::{autostart, core_control, updater};
+
+pub struct TrayState {
+    autostart: Mutex<Option<CheckMenuItem<Wry>>>,
+}
+
+pub fn sync_autostart_checked(app: &AppHandle, enabled: bool) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        if let Ok(item) = state.autostart.lock() {
+            if let Some(item) = item.as_ref() {
+                let _ = item.set_checked(enabled);
+            }
+        }
+    }
+}
 
 /// Build the system tray. Items:
 ///   - 显示主界面
@@ -12,7 +27,7 @@ use crate::{core_control, updater};
 ///   - 检查更新
 ///   - 退出（先停内核再退出）
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart_on = autostart::is_enabled();
     let core_on = core_control::core_running();
 
     let show = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
@@ -23,14 +38,27 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let autostart = CheckMenuItem::with_id(app, "autostart", "开机自启", true, autostart_on, None::<&str>)?;
+    let autostart_item = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "开机自启",
+        true,
+        autostart_on,
+        None::<&str>,
+    )?;
     let check_update = MenuItem::with_id(app, "check_update", "检查更新", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &toggle, &autostart, &check_update, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show, &toggle, &autostart_item, &check_update, &quit],
+    )?;
+
+    app.manage(TrayState {
+        autostart: Mutex::new(Some(autostart_item.clone())),
+    });
 
     // Clone handles into the event closure so item text/check state can be updated.
     let toggle_item = toggle.clone();
-    let autostart_item = autostart.clone();
 
     let icon = app
         .default_window_icon()
@@ -67,16 +95,12 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "autostart" => {
-                let next = !autostart_item.is_checked().unwrap_or(false);
-                let result = if next {
-                    app.autolaunch().enable()
-                } else {
-                    app.autolaunch().disable()
-                };
-                if result.is_ok() {
-                    let _ = autostart_item.set_checked(next);
-                } else if let Err(e) = result {
-                    eprintln!("[tray] autostart toggle failed: {e}");
+                // Toggle from the real registry state, then refresh the check mark,
+                // the settings switch and surface errors to the user.
+                let next = !autostart::is_enabled();
+                if let Err(error) = autostart::set_enabled(app, next) {
+                    eprintln!("[tray] autostart toggle failed: {error}");
+                    updater::message_box("开机自启设置失败", &error);
                 }
             }
             "check_update" => {

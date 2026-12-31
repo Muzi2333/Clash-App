@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod core_control;
 mod deep_link;
 mod sidecars;
@@ -24,14 +25,15 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
-        // 开机自启：注册表 Run 项，由托盘菜单切换。
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
         // 自更新：从 tauri.conf.json 的 plugins.updater 读取 endpoints/pubkey。
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![updater::get_app_version, updater::check_app_update, updater::install_app_update])
+        .invoke_handler(tauri::generate_handler![
+            updater::get_app_version,
+            updater::check_app_update,
+            updater::install_app_update,
+            autostart::get_autostart_enabled,
+            autostart::set_autostart_enabled
+        ])
         .setup(|app| {
             // Clear orphan sidecars left by an unclean previous exit so the
             // fresh helper/web processes can bind 17891/17890 without conflict.

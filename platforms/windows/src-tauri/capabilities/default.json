@@ -3,6 +3,9 @@
   "identifier": "default",
   "description": "Permissions for the Clash Manager main window.",
   "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:17890/*"]
+  },
   "permissions": [
     "core:default",
     "core:event:default",
@@ -10,9 +13,11 @@
     "shell:allow-spawn",
     "shell:allow-kill",
     "shell:allow-stdin-write",
-    "autostart:allow-enable",
-    "autostart:allow-disable",
-    "autostart:allow-is-enabled",
-    "updater:default"
+    "updater:default",
+    "allow-get-app-version",
+    "allow-check-app-update",
+    "allow-install-app-update",
+    "allow-get-autostart-enabled",
+    "allow-set-autostart-enabled"
   ]
 }

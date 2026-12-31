@@ -3,7 +3,7 @@
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::UpdaterExt;
 
-fn message_box(title: &str, body: &str) {
+pub(crate) fn message_box(title: &str, body: &str) {
     use std::ffi::c_void;
     #[link(name = "user32")]
     extern "system" {
@@ -22,8 +22,14 @@ pub fn get_app_version(app: AppHandle) -> String {
 #[tauri::command]
 pub async fn check_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
     let current_version = app.package_info().version.to_string();
-    let updater = app.updater().map_err(|error| error.to_string())?;
-    match updater.check().await.map_err(|error| error.to_string())? {
+    let updater = app
+        .updater()
+        .map_err(|error| format!("无法初始化更新器：{error}"))?;
+    match updater
+        .check()
+        .await
+        .map_err(|error| format!("无法从发布地址获取更新信息：{error}"))?
+    {
         Some(update) => Ok(serde_json::json!({
             "sourceConfigured": true,
             "currentVersion": current_version,
@@ -45,10 +51,18 @@ pub async fn check_app_update(app: AppHandle) -> Result<serde_json::Value, Strin
 
 #[tauri::command]
 pub async fn install_app_update(app: AppHandle) -> Result<(), String> {
-    let updater = app.updater().map_err(|error| error.to_string())?;
-    let update = updater.check().await.map_err(|error| error.to_string())?
+    let updater = app
+        .updater()
+        .map_err(|error| format!("无法初始化更新器：{error}"))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|error| format!("无法从发布地址获取更新信息：{error}"))?
         .ok_or_else(|| "当前已是最新版本".to_string())?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|error| error.to_string())?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|error| format!("下载或安装更新失败：{error}"))?;
     app.emit("app-update-installed", ()).map_err(|error| error.to_string())?;
     app.restart();
 }

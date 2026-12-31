@@ -3,6 +3,17 @@ fn main() {
     // TUN mode. Non-Windows targets ignore windows attributes.
     let windows =
         tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app-manifest.xml"));
-    let attributes = tauri_build::Attributes::new().windows_attributes(windows);
+    // The frontend is served by the local Go service and invokes these commands
+    // over the loopback origin declared in capabilities/default.json.
+    let app_manifest = tauri_build::AppManifest::new().commands(&[
+        "get_app_version",
+        "check_app_update",
+        "install_app_update",
+        "get_autostart_enabled",
+        "set_autostart_enabled",
+    ]);
+    let attributes = tauri_build::Attributes::new()
+        .windows_attributes(windows)
+        .app_manifest(app_manifest);
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }
