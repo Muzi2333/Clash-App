@@ -446,6 +446,7 @@ pub fn exit_app(app: &AppHandle) {
     // 清理本身有上限（代理直写 + helper 1.4s + 兜底 1.2s），这里等待足够时间确保顺序完成。
     ensure_cleanup(Duration::from_millis(5000));
     sidecars::shutdown_all(app);
+    wait_for_updater_targets_gone(Duration::from_secs(2));
     app.exit(0);
 }
 
@@ -566,6 +567,17 @@ fn terminate_targets() -> bool {
         }
     }
     wait_until_gone(Duration::from_millis(2500))
+}
+
+/// 退出 / 更新前调用：`CommandChild::kill()` 只发 TerminateProcess，不等待进程真正结束，
+/// 若在 sidecar 句柄释放前就启动覆盖安装，NSIS 解压 `clash-core.exe` 会报文件占用。
+/// 这里等待安装目录内的目标进程全部退出；超时则按精确路径兜底强杀。
+pub fn wait_for_updater_targets_gone(timeout: Duration) -> bool {
+    if wait_until_gone(timeout) {
+        return true;
+    }
+    log_line("updater targets still alive after kill wait; forcing termination");
+    terminate_targets()
 }
 
 /// 由安装器 / 卸载器通过 nsExec 调用；返回 0 表示目标进程已全部退出。

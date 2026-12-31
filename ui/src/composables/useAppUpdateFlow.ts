@@ -6,6 +6,7 @@ import type { AppUpdateInfo, ManagerSettings } from '@/types/api'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
 import { useAppInstall } from '@/composables/useAppInstall'
 import { useWindowsUpdate } from '@/composables/useWindowsUpdate'
+import { openExternalUrl } from '@/services/external-links'
 
 // 全局单例：启动检查与设置页“立即更新”共用同一个弹窗与安装状态。
 const modalOpen = ref(false)
@@ -94,7 +95,7 @@ export function useAppUpdateFlow() {
       return
     }
     const url = info.value.latest?.asset?.url || info.value.latest?.htmlUrl
-    if (url) window.open(url, '_blank', 'noopener')
+    if (url) openExternalUrl(url)
     modalOpen.value = false
   }
 

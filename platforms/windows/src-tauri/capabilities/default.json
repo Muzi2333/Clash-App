@@ -19,6 +19,7 @@
     "allow-install-app-update",
     "allow-get-update-progress",
     "allow-get-autostart-enabled",
-    "allow-set-autostart-enabled"
+    "allow-set-autostart-enabled",
+    "allow-open-external-url"
   ]
 }

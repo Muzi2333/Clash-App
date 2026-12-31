@@ -70,6 +70,9 @@ fn build_updater(app: &AppHandle) -> Result<Updater, String> {
         .on_before_exit(move || {
             crate::shutdown::cleanup_network_blocking(3000);
             crate::sidecars::shutdown_all(&handle);
+            // 必须等 clash-core.exe（helper + web 两个角色）与托管内核真正退出、释放文件句柄，
+            // 再让 Tauri 拉起 setup.exe，否则覆盖安装会撞上 "无法打开要写入的文件"。
+            crate::shutdown::wait_for_updater_targets_gone(Duration::from_secs(5));
             handle.cleanup_before_exit();
         })
         .build()

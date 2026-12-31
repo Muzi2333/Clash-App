@@ -29,6 +29,7 @@ import { useReleaseCatalog, compareVersions, type ReleaseResource } from '@/comp
 import { useWindowsUpdate } from '@/composables/useWindowsUpdate'
 import { useAppUpdateFlow } from '@/composables/useAppUpdateFlow'
 import { invokeWindowsUpdater } from '@/services/windows-updater'
+import { openExternalUrl } from '@/services/external-links'
 import { useAppInstall } from '@/composables/useAppInstall'
 import { api, APP_PREFIX, errorMessage, jsonRequest } from '@/services/api'
 import { coreUpdateFailure, type CoreUpdateProgress } from '@/services/core-update'
@@ -691,7 +692,7 @@ async function clearAppInstallFailure() {
 function openAppUpdate() {
   const url = appUpdate.value.latest?.asset?.url || appUpdate.value.latest?.htmlUrl
   if (!url) return notify('未找到可用的更新下载地址', true)
-  window.open(url, '_blank', 'noopener')
+  openExternalUrl(url)
 }
 function installAppUpdate() {
   openUpdateModal()
@@ -1054,7 +1055,7 @@ onBeforeUnmount(() => {
                   <span class="geo-asset-status" :class="asset.present ? 'ready' : 'missing'">{{ t(asset.present ? '可用' : '缺失') }}</span>
                   <div class="geo-asset-actions">
                     <button v-if="!asset.present" class="ghost geo-download-button" :disabled="geo.readOnly || !geo.canUpdate || Boolean(geoBusy)" @click="downloadGeoAsset(asset)">{{ t(geoBusy === `download-${asset.key}` ? '下载中…' : '下载') }}</button>
-                    <a class="geo-asset-source" :href="asset.source" target="_blank" rel="noopener" :title="t(asset.source)">{{ t("来源") }}</a>
+                    <a v-if="asset.source" class="geo-asset-source" :href="asset.source" target="_blank" rel="noopener" :title="t(asset.source)" @click.prevent="openExternalUrl(asset.source)">{{ t("来源") }}</a>
                   </div>
                 </div>
               </div>
@@ -1121,7 +1122,7 @@ onBeforeUnmount(() => {
                       <button v-else-if="currentResourceHasUpdate && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
                       <button class="ghost" :disabled="busy === 'app-update' || appInstallActive || clearingAppInstall" @click="checkAppUpdate">{{ t(busy === 'app-update' ? '检查中…' : '检查更新') }}</button>
                     </template>
-                    <a v-if="resource.githubUrl" class="app-update-github" :href="resource.githubUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')">
+                    <a v-if="resource.githubUrl" class="app-update-github" :href="resource.githubUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')" @click.prevent="openExternalUrl(resource.githubUrl)">
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0C17 4.9 18 5.2 18 5.2c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z" />
                       </svg>

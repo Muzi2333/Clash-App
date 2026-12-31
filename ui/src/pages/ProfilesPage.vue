@@ -13,6 +13,7 @@ import { api, errorMessage, isAbortError, jsonRequest } from '@/services/api'
 import { formatBytes, formatTime, normalizeSubscriptionInfo } from '@/services/format'
 import { streamProfileJob } from '@/services/profile-jobs'
 import { dismissConfigErrors, notify } from '@/services/toast'
+import { openExternalUrl } from '@/services/external-links'
 import { consumePendingSubscription, type DeepLinkSubscription } from '@/services/deep-link'
 import type { LocalConfigCandidate, LocalDiscoveryResponse, LocalRuntime, ProfileExtensionKind, ProfileItem, ProfileJob, ProfilesResponse } from '@/types/api'
 
@@ -314,7 +315,7 @@ onBeforeUnmount(() => {
               <span v-if="item.default || item.managed" class="profile-default-badge">{{ t("默认") }}</span><div class="profile-name">{{ item.name }}</div><span v-if="item.current" class="profile-current-badge">{{ t("当前使用") }}</span><span v-if="item.enabled === false" class="profile-disabled-badge">{{ t("已停用") }}</span>
             </div>
             <div class="profile-meta">{{ t(item.type === 'remote' ? '远程订阅' : '本地配置') }} {{ t("· 更新：") }}{{ t(formatTime(item.updatedAt)) }}</div>
-            <a v-if="safeWebsiteUrl(item)" class="profile-website-link" :href="safeWebsiteUrl(item)" target="_blank" rel="noopener noreferrer" :title="t('订阅充值官网')">{{ t("订阅充值官网") }}<span aria-hidden="true">↗</span></a>
+            <a v-if="safeWebsiteUrl(item)" class="profile-website-link" :href="safeWebsiteUrl(item)" target="_blank" rel="noopener noreferrer" :title="t('订阅充值官网')" @click.prevent="openExternalUrl(safeWebsiteUrl(item))">{{ t("订阅充值官网") }}<span aria-hidden="true">↗</span></a>
             <div v-if="downloadText(item)" class="download-info" :class="item.lastDownload?.method === 'failed' ? 'bad' : 'good'">{{ downloadText(item) }}</div>
           </div>
           <div class="profile-details">

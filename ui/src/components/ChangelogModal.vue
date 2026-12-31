@@ -6,6 +6,7 @@ import BaseModal from '@/components/BaseModal.vue'
 import bundledChangelog from '../../../CHANGELOG.md?raw'
 import type { AppUpdateInfo } from '@/types/api'
 import { parseChangelog } from '@/services/changelog'
+import { openExternalUrl } from '@/services/external-links'
 
 const props = defineProps<{ open: boolean; latest?: AppUpdateInfo['latest'] }>()
 const emit = defineEmits<{ close: [] }>()
@@ -50,7 +51,7 @@ watch(() => props.open, async open => {
         <p v-else-if="line.text.trim()">{{ line.text }}</p>
       </template>
     </div>
-    <div class="changelog-footer"><a href="https://github.com/chenpingonline/Clash-for-fnos/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">{{ t("查看历史日志 ↗") }}</a></div>
+    <div class="changelog-footer"><a href="https://github.com/chenpingonline/Clash-for-fnos/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer" @click.prevent="openExternalUrl('https://github.com/chenpingonline/Clash-for-fnos/blob/master/CHANGELOG.md')">{{ t("查看历史日志 ↗") }}</a></div>
   </BaseModal>
 </template>
 

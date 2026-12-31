@@ -20,6 +20,7 @@ import { streamProfileJob } from '@/services/profile-jobs'
 import { openStatusStream } from '@/services/status-stream'
 import { latencyClass } from '@/services/latency'
 import { notify } from '@/services/toast'
+import { openExternalUrl } from '@/services/external-links'
 import type { CoreBootstrap, CoreHealth, CoreMode, ExitLocationResponse, ProfileItem, ProfileJob, ProfilesResponse, ProxiesResponse, ProxyEnvironmentResponse, RuntimeConfig, TrafficHistoryResponse, TrafficSample } from '@/types/api'
 
 type DelayState = 'idle' | 'testing' | 'done' | 'timeout' | 'error'
@@ -733,7 +734,7 @@ onBeforeUnmount(() => {
         <div v-if="manualCoreAvailable" class="core-manual-fallback">
           <div class="core-manual-copy"><strong>{{ t("手动下载安装") }}</strong><span>{{ t("自动下载较慢或失败时，可下载当前设备架构对应的官方 `.gz` 文件，再上传安装。") }}</span></div>
           <div class="actions core-manual-actions">
-            <a class="ghost btn" :href="manualCoreDownloadURL" target="_blank" rel="noopener noreferrer">{{ t(manualCoreLoading ? '正在获取链接…' : manualCoreInfo?.asset?.url ? '下载官方 Core' : '打开官方 Release') }}</a>
+            <a class="ghost btn" :href="manualCoreDownloadURL" target="_blank" rel="noopener noreferrer" @click.prevent="openExternalUrl(manualCoreDownloadURL)">{{ t(manualCoreLoading ? '正在获取链接…' : manualCoreInfo?.asset?.url ? '下载官方 Core' : '打开官方 Release') }}</a>
             <button class="ghost" :disabled="uploadingCore" @click="chooseCoreFile">{{ t(uploadingCore ? '正在上传安装…' : '上传 Core 文件') }}</button>
             <input ref="coreFileInput" class="hidden" type="file" accept=".gz,application/gzip,application/x-gzip" @change="uploadCoreFile">
           </div>

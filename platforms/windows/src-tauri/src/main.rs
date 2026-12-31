@@ -3,11 +3,14 @@
 mod autostart;
 mod core_control;
 mod deep_link;
+mod external_links;
 mod shutdown;
 mod sidecars;
 mod stale_cleanup;
 mod tray;
 mod updater;
+
+use std::time::Duration;
 
 use tauri::Manager;
 
@@ -40,7 +43,8 @@ fn main() {
             updater::install_app_update,
             updater::get_update_progress,
             autostart::get_autostart_enabled,
-            autostart::set_autostart_enabled
+            autostart::set_autostart_enabled,
+            external_links::open_external_url
         ])
         .setup(|app| {
             // Clear orphan sidecars left by an unclean previous exit so the
@@ -87,6 +91,7 @@ fn main() {
                 #[cfg(windows)]
                 shutdown::cleanup_network(1500);
                 sidecars::shutdown_all(app);
+                shutdown::wait_for_updater_targets_gone(Duration::from_secs(2));
             }
         });
 }

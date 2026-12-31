@@ -12,6 +12,7 @@ fn main() {
         "get_update_progress",
         "get_autostart_enabled",
         "set_autostart_enabled",
+        "open_external_url",
     ]);
     let attributes = tauri_build::Attributes::new()
         .windows_attributes(windows)
