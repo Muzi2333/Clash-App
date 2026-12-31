@@ -11,6 +11,8 @@ import ProfileExtensionEditor from '@/components/ProfileExtensionEditor.vue'
 import RuleImportModal from '@/components/RuleImportModal.vue'
 import { api, errorMessage, isAbortError, jsonRequest } from '@/services/api'
 import { formatBytes, formatTime, normalizeSubscriptionInfo } from '@/services/format'
+import { restartAndroidVpn } from '@/services/android-vpn'
+import { runtime } from '@/services/runtime'
 import { streamProfileJob } from '@/services/profile-jobs'
 import { dismissConfigErrors, notify } from '@/services/toast'
 import { openExternalUrl } from '@/services/external-links'
@@ -260,6 +262,11 @@ async function runProfileJob(item: ProfileItem, operation: 'update' | 'activate'
     } else {
       dismissConfigErrors()
       notify(job.result?.unchanged ? '配置内容没有变化，已跳过重复应用' : `配置已应用并同步到 ${job.result?.target || '启动配置'} · ${Number(job.result?.durationMs || 0)} ms`)
+      // Android 嵌入式内核：TUN fd 一次性，配置变更后由壳重启 VPN 加载新配置。
+      if (runtime.value.platform === 'android' && job.result?.activation?.method === 'deferred-restart') {
+        notify('正在重启 VPN 以加载新配置…')
+        window.setTimeout(() => { restartAndroidVpn() }, 600)
+      }
     }
     window.setTimeout(() => { if (profileJobs[item.id]?.jobId === job.jobId) delete profileJobs[item.id] }, 1800)
   } catch (cause) { if (!isAbortError(cause)) notify(errorMessage(cause), true) }
