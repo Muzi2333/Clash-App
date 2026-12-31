@@ -101,7 +101,13 @@ async function resolveLocalVersion() {
   localVersionResolved = true
   let version = runtime.value.version || ''
   if (runtime.value.platform === 'windows') {
-    try { version = await invokeWindowsUpdater<string>('get_app_version') } catch { /* fall back to runtime version */ }
+    // Build-time version always matches the installer; package_info can be
+    // stale or unavailable when the desktop IPC bridge is not ready yet.
+    version = String(import.meta.env.VITE_APP_VERSION || '').trim()
+    if (!version) {
+      try { version = await invokeWindowsUpdater<string>('get_app_version') } catch { version = '' }
+    }
+    if (!version.trim()) version = runtime.value.version || ''
   }
   version = version.trim().replace(/^v/i, '')
   if (version && version !== snapshot.value.currentVersion) {

@@ -29,6 +29,7 @@
   --accent: #5b98ff;
   --accent2: #5b98ff;
   --accent-ink: #9bbfff;
+  --on-accent: #0b1220;
   --accent-solid: #2f6fe4;
   --accent-soft: #1b2d4c;
   --accent-line: #355685;
@@ -110,6 +111,7 @@ html[data-theme="light"] {
   --accent: #1668e3;
   --accent2: #1668e3;
   --accent-ink: #0b57d0;
+  --on-accent: #ffffff;
   --accent-solid: #0b63f6;
   --accent-soft: #eef4ff;
   --accent-line: #cfdffd;
