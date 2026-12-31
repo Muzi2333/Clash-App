@@ -11,14 +11,17 @@ import { openExternalUrl } from '@/services/external-links'
 // 全局单例：启动检查与设置页“立即更新”共用同一个弹窗与安装状态。
 const modalOpen = ref(false)
 const actionError = ref('')
+// Windows 更新信息独立保存：Core 的 /api/app/update-info 属于内核版本通道，
+// 不能覆盖 Tauri 更新器的 App 版本、最新版本号与更新日志（否则弹窗显示 v0.1.0-dev.15 → v--）。
+const windowsInfo = ref<AppUpdateInfo>({})
 
 export function useAppUpdateFlow() {
   const notice = useAppUpdateNotice()
   const windowsUpdate = useWindowsUpdate()
   const appInstall = useAppInstall()
 
-  const info = computed<AppUpdateInfo>(() => notice.info.value)
   const isWindows = computed(() => runtime.value.platform === 'windows')
+  const info = computed<AppUpdateInfo>(() => isWindows.value ? windowsInfo.value : notice.info.value)
   const latestVersion = computed(() => String(info.value.latest?.tag || info.value.latest?.name || '').replace(/^v/i, ''))
   const currentVersion = computed(() => String(info.value.currentVersion || runtime.value.version || '').replace(/^v/i, ''))
   const installing = computed(() => (isWindows.value ? windowsUpdate.installing.value : appInstall.active.value))
@@ -54,12 +57,17 @@ export function useAppUpdateFlow() {
     return ''
   })
 
+  function applyWindowsUpdateResult(result: AppUpdateInfo) {
+    windowsInfo.value = result
+    notice.applyResult(result)
+  }
+
   function openUpdateModal() {
     actionError.value = ''
     modalOpen.value = true
     // 从设置页“立即更新”进入时，如果尚未拿到详细版本信息，后台补充检查一次供弹窗展示。
-    if (isWindows.value && !notice.info.value.latest?.tag) {
-      void windowsUpdate.check(false).then(result => notice.applyResult(result)).catch(() => undefined)
+    if (isWindows.value && !windowsInfo.value.latest?.tag) {
+      void windowsUpdate.check(false).then(applyWindowsUpdateResult).catch(() => undefined)
     }
   }
 
@@ -111,7 +119,7 @@ export function useAppUpdateFlow() {
         notice.setEnabled(enabled)
         if (!enabled) return null
         const result = await windowsUpdate.check(false)
-        notice.applyResult(result)
+        applyWindowsUpdateResult(result)
         if (result.updateAvailable === true && result.sourceConfigured !== false) openUpdateModal()
         return result
       }
@@ -126,6 +134,6 @@ export function useAppUpdateFlow() {
 
   return {
     open: modalOpen, info, latestVersion, currentVersion, installing, percent, stageLabel, detail,
-    errorText, isWindows, openUpdateModal, closeUpdateModal, confirmUpdate, checkOnStartup,
+    errorText, isWindows, applyWindowsUpdateResult, openUpdateModal, closeUpdateModal, confirmUpdate, checkOnStartup,
   }
 }

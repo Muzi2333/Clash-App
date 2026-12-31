@@ -200,7 +200,7 @@ const { items: releaseItems, currentItem: releaseCurrentItem, currentVersion: re
 const nativeAppUpdater = computed(() => runtime.value.platform === 'windows')
 // 更新检查缓存、下载进度轮询与弹窗状态统一放在组合式函数中，启动弹窗与设置页共用。
 const { installing: installingNativeUpdate, check: nativeCheckUpdate } = useWindowsUpdate()
-const { openUpdateModal } = useAppUpdateFlow()
+const { openUpdateModal, applyWindowsUpdateResult } = useAppUpdateFlow()
 const appUpdateCheckSeconds = ref(0)
 let appUpdateCheckTimer: number | undefined
 const NATIVE_CHECK_TIMEOUT_MS = 15_000
@@ -544,6 +544,13 @@ const resources = createSettingsLoader({
     Object.assign(proxyForm, { enabled: setting?.enabled !== false, followMixedPort: setting?.followMixedPort !== false, port: Number(setting?.port || network.mixed.port || 7890), noProxy: setting?.noProxy || 'localhost,127.0.0.1,::1', targets: { environment: setting?.targets?.environment !== false, profile: setting?.targets?.profile !== false, bashrc: setting?.targets?.bashrc !== false } })
   },
   update: async signal => {
+    if (nativeAppUpdater.value) {
+      // Windows 更新信息来自 Tauri 更新器；Core 的 /api/app/update-info 返回的是内核版本通道，
+      // 应用到共享状态会把设置页与更新弹窗的当前版本/最新版本号污染成内核版本。
+      void refreshAppInstall()
+      applyNativeUpdateResult(await nativeCheckUpdate(false))
+      return
+    }
     applyAppUpdateResult(await readSettings<AppUpdateInfo>('/api/app/update-info', signal))
     if (runtime.value.capabilities.appUpdates) {
       void refreshAppInstall()
@@ -649,7 +656,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 // 检查更新：复用共享的 60 秒缓存与进行中的请求；进入更新页/刷新列表时后台预取。
 function applyNativeUpdateResult(result: AppUpdateInfo) {
   appUpdate.value = result
-  applyAppUpdateResult(result)
+  applyWindowsUpdateResult(result)
 }
 function prefetchNativeAppUpdate() {
   if (!nativeAppUpdater.value || busy.value === 'app-update' || installingNativeUpdate.value) return

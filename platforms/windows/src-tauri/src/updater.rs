@@ -6,7 +6,8 @@
 //! - 更新器安装包启动前（Tauri 会 `std::process::exit(0)`）通过 `on_before_exit` 同步完成
 //!   “关闭系统代理 → 停止内核释放 TUN → 终止 sidecar”再退出，保证宿主机网络不被留坏。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -175,12 +176,18 @@ async fn run_install(app: AppHandle) -> Result<(), String> {
     }));
     let chunk_version = version.clone();
     let finish_version = version.clone();
+    // tauri-plugin-updater 的 on_chunk 回调传入的是「本次分片长度」，不是累计字节数；
+    // 必须自行累加，否则进度永远显示最后一片（约 16 KB）且百分比接近 0%。
+    let downloaded_bytes = Arc::new(AtomicU64::new(0));
+    let chunk_bytes = downloaded_bytes.clone();
+    let finish_bytes = downloaded_bytes.clone();
     let result = update
         .download_and_install(
-            move |downloaded, total| {
+            move |chunk, total| {
+                let downloaded = chunk_bytes.fetch_add(chunk as u64, Ordering::Relaxed) + chunk as u64;
                 let percent = total
                     .filter(|total| *total > 0)
-                    .map(|total| ((downloaded as u64 * 100 / total).min(100)) as i64)
+                    .map(|total| ((downloaded.saturating_mul(100) / total).min(100)) as i64)
                     .unwrap_or(-1);
                 set_progress(serde_json::json!({
                     "stage": "downloading",
@@ -194,6 +201,7 @@ async fn run_install(app: AppHandle) -> Result<(), String> {
                 set_progress(serde_json::json!({
                     "stage": "installing",
                     "version": finish_version,
+                    "downloaded": finish_bytes.load(Ordering::Relaxed),
                     "percent": 100
                 }));
             },
