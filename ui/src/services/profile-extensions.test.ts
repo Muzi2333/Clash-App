@@ -21,7 +21,7 @@ describe('profile enhancements', () => {
     expect(profiles).toContain(":aria-label=\"t('编辑全局扩展覆写配置')\"")
     expect(profiles).toContain(":aria-label=\"t('编辑全局扩展脚本')\"")
     expect(profiles).not.toContain('showStructuredExtensionEditors')
-    expect(profiles).toMatch(/<hr class="profile-menu-divider">\s*<button[^>]*class="profile-menu-delete"/)
+    expect(profiles).toMatch(/<hr class="profile-menu-divider">\s*<button[^>]*class="profile-menu-(?:delete|toggle)"/)
     expect(editor).toContain('/api/profiles/global/extensions/${props.kind}')
     expect(editor).not.toContain('定义 main(config, profileName)')
     expect(editor).not.toContain('已启用全局增强')

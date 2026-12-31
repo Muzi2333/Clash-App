@@ -25,6 +25,7 @@ import { useBypassPagePreference } from '@/composables/useBypassPagePreference'
 import { refreshCoreHealth } from '@/composables/useCoreHealth'
 import { useAutosave } from '@/composables/useAutosave'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
+import { useReleaseCatalog, compareVersions, type ReleaseResource } from '@/composables/useReleaseCatalog'
 import { invokeWindowsUpdater } from '@/services/windows-updater'
 import { useAppInstall } from '@/composables/useAppInstall'
 import { api, APP_PREFIX, errorMessage, jsonRequest } from '@/services/api'
@@ -34,7 +35,7 @@ import { openStatusStream } from '@/services/status-stream'
 import { notify } from '@/services/toast'
 import type { AppIconsResponse, AppUpdateInfo, CoreMode, DnsMapping, DnsSetting, GeoAsset, GeoStatus, HostMapping, ManagerSettings, NetworkSetting, NetworkSettingsResponse, PortSetting, ProxyAuthentication, ProxyEnvironmentResponse, SystemStatus, TunFeatures, TunSetting } from '@/types/api'
 
-import { appDisplayName, controllerAddressHint, coreLaunchHint, runtime, systemHostsLabel, tunRouteNotice, tunScopeHint, updatePageDescription, updatePageMode } from '@/services/runtime'
+import { controllerAddressHint, coreLaunchHint, runtime, systemHostsLabel, tunRouteNotice, tunScopeHint, updatePageDescription, updatePageMode } from '@/services/runtime'
 
 type Section = 'core' | 'network' | 'dns' | 'tun' | 'advanced' | 'behavior' | 'bypass' | 'update'
 type NetworkForm = {
@@ -58,8 +59,13 @@ const requestedSection = (['core', 'network', 'dns', 'tun', 'advanced', 'behavio
 const open = ref<Section>(requestedSection || 'core'), busy = ref(''), tunSwitching = ref(false)
 const tunProgress = ref('')
 const tunFeatures = ref<TunFeatures>({})
-const changelogOpen = ref(false), changelogLatest = ref(false)
-function showChangelog(latest = false) { changelogLatest.value = latest; changelogOpen.value = true }
+const changelogOpen = ref(false)
+const changelogTarget = ref<AppUpdateInfo['latest'] | undefined>()
+function showChangelog(target?: AppUpdateInfo['latest']) { changelogTarget.value = target; changelogOpen.value = true }
+function resourceChangelog(resource: ReleaseResource): AppUpdateInfo['latest'] | undefined {
+  if (!resource.version && !resource.changelog) return undefined
+  return { tag: resource.tag || resource.version, body: resource.changelog, publishedAt: resource.publishedAt }
+}
 const coreTabs = [{ key: 'manage', label: '内核管理' }, { key: 'connection', label: '连接管理' }, { key: 'delay', label: '延迟测试' }, { key: 'geo', label: 'GEO 数据' }] as const
 const coreTab = ref<(typeof coreTabs)[number]['key']>('manage')
 const dnsTabs = [{ key: 'basic', label: '基础设置' }, { key: 'servers', label: '解析服务器' }, { key: 'fake-ip', label: 'Fake IP 与域名策略' }, { key: 'fallback', label: '回退过滤' }, { key: 'hosts', label: 'Hosts 映射' }] as const
@@ -158,9 +164,10 @@ const netSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { 
   }
 } }), dnsSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { onSaved: result => { if (typeof result.settings?.dnsEnabled === 'boolean') network.dnsEnabled = result.settings.dnsEnabled } }), behaviorSave = useAutosave('/api/settings')
 const { available: appUpdateAvailable, info: appUpdate, applyResult: applyAppUpdateResult, check: checkAppUpdateNotice, setEnabled: setAppUpdateNoticeEnabled } = useAppUpdateNotice()
+const { items: releaseItems, currentItem: releaseCurrentItem, currentVersion: releaseCurrentVersion, refreshing: releaseRefreshing, error: releaseError, fetchedAt: releaseFetchedAt, stale: releaseStale, initialize: initializeReleaseCatalog, refresh: refreshReleaseCatalog } = useReleaseCatalog()
 const nativeAppUpdater = computed(() => runtime.value.platform === 'windows')
-const autoUpdateApp = ref(localStorage.getItem('clash.autoUpdateApp') === 'true')
 const installingNativeUpdate = ref(false)
+const updateListVisible = computed(() => nativeAppUpdater.value || runtime.value.capabilities.appUpdates)
 const { status: appInstall, supported: appInstallSupported, reason: appInstallReason, disconnected: appInstallDisconnected, active: appInstallActive, progressVisible: appInstallProgressVisible, refresh: refreshAppInstall, start: startAppInstall, clearing: clearingAppInstall, clearFailure } = useAppInstall()
 const appInstallMessage = computed(() => appInstallDisconnected.value ? '正在等待应用重新连接…' : ({ idle: '', queued: '正在准备更新…', downloading: '正在下载更新…', verifying: '正在校验更新包…', installing: '正在安装更新，应用会短暂断开…', restarting: '正在启动新版应用…', success: '更新完成', error: '更新失败' })[appInstall.value.stage])
 const envSave = useAutosave<ProxyEnvironmentResponse>('/api/system/proxy-environment', { onSaved: result => { environment.value = result } })
@@ -186,7 +193,25 @@ const categories = computed(() => allCategories.filter(item => (item.key !== 'ad
 }))
 const dnsStatus = computed(() => dnsState.value === 'idle' ? (network.dnsOverrideEnabled ? '已启用 DNS 覆写' : 'DNS 覆写已关闭') : dnsMessage.value)
 const proxyAvailable = computed(() => system.value.available !== false && system.value.privileged !== false && Boolean(environment.value.management))
-const latestAppVersion = computed(() => String(appUpdate.value.latest?.tag || '--').replace(/^v/, ''))
+const latestAppVersion = computed(() => String(appUpdate.value.latest?.tag || releaseCurrentItem.value?.tag || releaseCurrentItem.value?.version || '').replace(/^v/, ''))
+const currentClientVersion = computed(() => String(releaseCurrentVersion.value || appUpdate.value.currentVersion || '').replace(/^v/, '') || '--')
+const currentResourceHasUpdate = computed(() => {
+  if (appUpdate.value.updateAvailable === true) return true
+  if (!releaseCurrentItem.value?.version || !releaseCurrentVersion.value) return false
+  return compareVersions(releaseCurrentItem.value.version, releaseCurrentVersion.value) > 0
+})
+const currentResourceUpToDate = computed(() => {
+  if (currentResourceHasUpdate.value) return false
+  if (appUpdate.value.updateAvailable === false) return true
+  return Boolean(releaseCurrentItem.value?.version && releaseCurrentVersion.value && compareVersions(releaseCurrentItem.value.version, releaseCurrentVersion.value) <= 0)
+})
+const updateBadgeVisible = computed(() => appUpdateAvailable.value || (manager.notifyAppUpdates !== false && currentResourceHasUpdate.value))
+const releaseCatalogStatus = computed(() => {
+  if (releaseRefreshing.value) return t('正在刷新…')
+  if (releaseError.value) return t('刷新失败，显示缓存数据')
+  if (releaseFetchedAt.value > 0) return `${t('更新于')} ${formatTime(releaseFetchedAt.value)}${releaseStale.value ? ` · ${t('缓存数据')}` : ''}`
+  return t('使用本地数据')
+})
 const proxyBypassItems = computed(() => [...new Set(proxyForm.noProxy.split(',').map(item => item.trim()).filter(Boolean))])
 
 
@@ -329,12 +354,6 @@ async function openSettingsSection(section: Section) {
   document.getElementById(`settings-tab-${section}`)?.focus()
 }
 function numericDelay(value: number | Event | undefined, fallback: number) { return typeof value === 'number' ? value : fallback }
-function platformLabel(value?: string) {
-  const platform = String(value || '').trim().toLowerCase()
-  if (platform === 'x86' || platform === 'amd64' || platform === 'x86_64') return 'x86_64'
-  if (platform === 'arm' || platform === 'aarch64' || platform === 'arm64') return 'arm64'
-  return value || '--'
-}
 function saveNetwork(key: 'controller' | 'mixed' | 'socks' | 'http' | 'redir' | 'tproxy' | 'allowLan' | 'bindAddress' | 'ipv6' | 'unifiedDelay', delay = 250) {
   const payload: Record<string, unknown> = {}
   if (key === 'ipv6' || key === 'unifiedDelay') payload.core = { [key]: network.core[key] }
@@ -427,7 +446,7 @@ function saveAppUpdatePreference() {
   const next = manager.notifyAppUpdates !== false
   setAppUpdateNoticeEnabled(next)
   behaviorSave.queue(behaviorPayload(), 120)
-  if (next) void checkAppUpdateNotice().catch(() => undefined)
+  if (next && !nativeAppUpdater.value) void checkAppUpdateNotice().catch(() => undefined)
 }
 function saveEnvironment(delay: number | Event = 250) { envSave.queue({ ...proxyForm, port: Number(proxyForm.followMixedPort ? network.mixed.port : proxyForm.port) }, numericDelay(delay, 250)) }
 function updateProxyBypass(items: string[]) {
@@ -579,27 +598,19 @@ async function testController() {
   finally { busy.value = '' }
 }
 async function retryBootstrap() { busy.value = 'bootstrap'; try { await api('/api/core/bootstrap/retry', { method: 'POST' }); notify('Mihomo Core 已准备完成'); await load() } catch (cause) { notify(errorMessage(cause), true) } finally { busy.value = '' } }
-function saveAutoUpdatePreference() {
-  localStorage.setItem('clash.autoUpdateApp', String(autoUpdateApp.value))
-  notify(autoUpdateApp.value ? '已开启应用自动更新' : '已关闭应用自动更新')
-}
-
 async function checkAppUpdate() {
   busy.value = 'app-update'
-  if (nativeAppUpdater.value && autoUpdateApp.value) installingNativeUpdate.value = true
   try {
     const result = nativeAppUpdater.value ? await invokeWindowsUpdater<AppUpdateInfo>('check_app_update') : await checkAppUpdateNotice()
     appUpdate.value = result
-    if (nativeAppUpdater.value && result.updateAvailable && autoUpdateApp.value) {
-      await invokeWindowsUpdater<void>('install_app_update')
-      return
-    }
     applyAppUpdateResult(result)
-    if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
-    else if (!result.updateAvailable) notify('当前已经是最新版本')
-    else notify(`发现新版本 v${latestAppVersion.value}`)
+    if (result.updateAvailable) {
+      notify(`发现新版本 v${latestAppVersion.value}`)
+      void refreshReleaseCatalog()
+    } else if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
+    else notify('当前已经是最新版本')
   } catch (cause) { notify(errorMessage(cause), true) }
-  finally { installingNativeUpdate.value = false; busy.value = '' }
+  finally { busy.value = '' }
 }
 async function clearAppInstallFailure() {
   const confirmed = appInstall.value.outcomeUnknown === true
@@ -773,7 +784,17 @@ async function updateGeoData() {
 async function initialize() {
   if (!categories.value.some(category => category.key === open.value)) open.value = 'core'
   await load(false)
+  if (open.value === 'update') void initializeReleaseCatalog()
 }
+async function refreshPage() {
+  await load()
+  if (open.value === 'update') {
+    await initializeReleaseCatalog()
+    await refreshReleaseCatalog()
+  }
+}
+defineExpose({ refreshPage })
+watch(open, value => { if (value === 'update') void initializeReleaseCatalog() })
 function refreshLogDisplayOnFocus() { if (open.value === 'behavior') void loadLogDisplayLimit().catch(() => {}) }
 onMounted(() => { void initialize(); window.addEventListener('focus', refreshLogDisplayOnFocus) })
 onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFocus))
@@ -788,7 +809,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
       <Teleport defer to="#page-navigation">
       <div class="settings-category-tabs" role="tablist" :aria-label="t('设置')">
         <button v-for="(category, index) in categories" :id="`settings-tab-${category.key}`" :key="category.key" type="button" role="tab" :aria-selected="open === category.key" :aria-controls="`settings-panel-${category.key}`" :tabindex="open === category.key ? 0 : -1" @click="selectSection(category.key)" @keydown="navigateCategory($event, index)">
-          {{ t(categoryLabels[category.key]) }}<span v-if="category.key === 'update' && appUpdateAvailable" class="update-notice-dot" :aria-label="t('有新版本')" />
+          {{ t(categoryLabels[category.key]) }}<span v-if="category.key === 'update' && updateBadgeVisible" class="update-notice-dot" :aria-label="t('有新版本')" />
         </button>
       </div>
       </Teleport>
@@ -989,37 +1010,52 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
           <div v-else class="settings-accordion-panel update-panel">
  <div v-if="updatePageMode === 'package'" class="section"><h2>{{ t("Linux 安装包更新") }}</h2><p>{{ t("当前版本 v") }}{{ t(runtime.version) }}{{ t("。使用 apt 安装新版 DEB，保留现有配置即可升级。") }}</p></div>
  <div v-if="updatePageMode === 'image'" class="section"><h2>{{ t("Docker 镜像更新") }}</h2><p>{{ t("当前版本 v") }}{{ t(runtime.version) }}{{ t("。拉取新镜像并重新创建容器，保留数据卷即可升级。") }}</p></div>
-            <div v-if="runtime.capabilities.appUpdates" class="update-row app-update-row">
-              <div class="app-update-identity">
-                <h2>{{ t(appDisplayName) }}</h2>
-                <span class="update-meta">{{ t(platformLabel(appUpdate.platform)) }}</span>
+            <div v-if="updateListVisible" class="update-resource-section">
+              <div class="update-resource-head">
+                <div>
+                  <h2>{{ t("客户端资源") }}</h2>
+                  <p class="hint" role="status" aria-live="polite">{{ releaseCatalogStatus }}</p>
+                </div>
+                <button type="button" class="ghost small" :disabled="releaseRefreshing" @click="refreshReleaseCatalog()">{{ t(releaseRefreshing ? '刷新中…' : '刷新列表') }}</button>
               </div>
-              <div class="app-update-version" :aria-label="t('应用版本信息')" aria-live="polite">
-                <template v-if="appUpdate.updateAvailable">
-                  <span class="app-version-label">{{ t("当前") }}</span>
-                  <strong class="app-current-version">v{{ t(String(appUpdate.currentVersion || '--').replace(/^v/, '')) }}</strong>
-                  <span class="app-version-arrow" aria-hidden="true">→</span>
-                  <span class="app-version-label">{{ t("最新") }}</span>
-                  <strong class="app-update-latest-version">v{{ t(latestAppVersion) }}</strong>
-                  <span class="app-update-badge">{{ t("新版本") }}</span>
-                  <button type="button" class="changelog-link" @click="showChangelog(true)">{{ t("更新内容") }}</button>
-                </template>
-                <template v-else>
-                  <span class="app-version-label">{{ t("当前版本") }}</span>
-                  <strong class="app-current-version">v{{ t(String(appUpdate.currentVersion || '--').replace(/^v/, '')) }}</strong>
-                  <span v-if="appUpdate.updateAvailable === false" class="app-update-current-status"><span aria-hidden="true">✓</span> {{ t("已是最新") }}</span>
-                  <button type="button" class="changelog-link" @click="showChangelog()">{{ t("更新日志") }}</button>
-                </template>
-              </div>
-              <div class="update-row-actions">
-                <button v-if="appUpdate.updateAvailable && (nativeAppUpdater || (appInstallSupported !== false && !appInstall.outcomeUnknown))" :disabled="nativeAppUpdater ? installingNativeUpdate || busy === 'app-update' : appInstallActive || clearingAppInstall || busy === 'app-update' || appInstallSupported !== true" @click="installAppUpdate">{{ t(nativeAppUpdater && installingNativeUpdate ? '更新中…' : appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
-                <button v-else-if="appUpdate.updateAvailable && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
-                <button class="ghost" :disabled="busy === 'app-update' || appInstallActive || clearingAppInstall" @click="checkAppUpdate">{{ t(busy === 'app-update' ? '检查中…' : '检查更新') }}</button>
-                <a class="app-update-github" href="https://github.com/chenpingonline/Clash-for-fnos" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0C17 4.9 18 5.2 18 5.2c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z" />
-                  </svg>
-                </a>
+              <div class="update-resource-list">
+                <div v-for="resource in releaseItems" :key="resource.id" class="update-row app-update-row update-resource-row" :class="{ current: resource.current }">
+                  <div class="app-update-identity">
+                    <h2>{{ t(resource.name) }}</h2>
+                    <span v-if="resource.badge" class="update-meta">{{ t(resource.badge) }}</span>
+                  </div>
+                  <div class="app-update-version" :aria-label="t('应用版本信息')" aria-live="polite">
+                    <template v-if="resource.current">
+                      <span class="app-version-label">{{ t("当前版本") }}</span>
+                      <strong class="app-current-version">v{{ t(currentClientVersion) }}</strong>
+                      <template v-if="currentResourceHasUpdate">
+                        <span class="app-version-arrow" aria-hidden="true">→</span>
+                        <span class="app-version-label">{{ t("最新") }}</span>
+                        <strong class="app-update-latest-version">v{{ t(latestAppVersion) }}</strong>
+                        <span class="app-update-badge">{{ t("新版本") }}</span>
+                      </template>
+                      <span v-else-if="currentResourceUpToDate" class="app-update-current-status"><span aria-hidden="true">✓</span> {{ t("已是最新") }}</span>
+                      <button type="button" class="changelog-link" @click="showChangelog(resourceChangelog(resource) || appUpdate.latest)">{{ t("更新日志") }}</button>
+                    </template>
+                    <template v-else>
+                      <span class="app-version-label">{{ t("最新版本") }}</span>
+                      <strong class="app-update-latest-version">v{{ t(resource.version || '--') }}</strong>
+                      <button type="button" class="changelog-link" :disabled="!resource.version && !resource.changelog" @click="showChangelog(resourceChangelog(resource))">{{ t("更新日志") }}</button>
+                    </template>
+                  </div>
+                  <div class="update-row-actions">
+                    <template v-if="resource.current">
+                      <button v-if="currentResourceHasUpdate && (nativeAppUpdater || (appInstallSupported !== false && !appInstall.outcomeUnknown))" :disabled="nativeAppUpdater ? installingNativeUpdate || busy === 'app-update' : appInstallActive || clearingAppInstall || busy === 'app-update' || appInstallSupported !== true" @click="installAppUpdate">{{ t(nativeAppUpdater && installingNativeUpdate ? '更新中…' : appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
+                      <button v-else-if="currentResourceHasUpdate && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
+                      <button class="ghost" :disabled="busy === 'app-update' || appInstallActive || clearingAppInstall" @click="checkAppUpdate">{{ t(busy === 'app-update' ? '检查中…' : '检查更新') }}</button>
+                    </template>
+                    <a v-if="resource.githubUrl" class="app-update-github" :href="resource.githubUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0C17 4.9 18 5.2 18 5.2c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z" />
+                      </svg>
+                    </a>
+                  </div>
+                </div>
               </div>
             </div>
             <div v-if="runtime.capabilities.appUpdates && appInstallProgressVisible" class="app-install-progress" role="status" aria-live="polite">
@@ -1034,13 +1070,9 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
               </div>
             </div>
             <p v-if="appInstallReason && runtime.capabilities.appUpdates" class="hint">{{ t(appInstallReason) }}</p>
-            <div v-if="runtime.capabilities.appUpdates" class="app-update-preference">
+            <div v-if="updateListVisible" class="app-update-preference">
               <span class="app-update-preference-copy"><strong>{{ t("更新提示") }}</strong><small>{{ t("启动时自动检查，有新版本时显示提示") }}</small></span>
               <label class="switch" :title="t('启用更新提示')"><input v-model="manager.notifyAppUpdates" :aria-label="t('启用更新提示')" type="checkbox" @change="saveAppUpdatePreference"><span /></label>
-            </div>
-            <div v-if="nativeAppUpdater" class="app-update-preference">
-              <span class="app-update-preference-copy"><strong>{{ t('自动更新') }}</strong><small>{{ t('发现稳定版后自动下载并安装，应用将重启') }}</small></span>
-              <label class="switch" :title="t('自动更新')"><input v-model="autoUpdateApp" :aria-label="t('自动更新')" type="checkbox" @change="saveAutoUpdatePreference"><span /></label>
             </div>
             <p v-if="installingNativeUpdate" class="hint" role="status" aria-live="polite">{{ t('正在下载并安装更新，完成后应用将自动重启…') }}</p>
 
@@ -1052,7 +1084,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', refreshLogDisplayOnFoc
         </template>
       </div>
     </div>
-  <ChangelogModal :open="changelogOpen" :latest="changelogLatest ? appUpdate.latest : undefined" @close="changelogOpen = false" />
+  <ChangelogModal :open="changelogOpen" :latest="changelogTarget" @close="changelogOpen = false" />
 </template>
 
 <style scoped>

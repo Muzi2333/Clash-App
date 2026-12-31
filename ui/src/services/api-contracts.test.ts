@@ -69,7 +69,7 @@ describe('backend API compatibility', () => {
     expect(notice).toContain('settings.notifyAppUpdates !== false')
     expect(app).toContain('void checkAppUpdateSilently()')
     expect(app).toContain('class="sidebar-update-notice"')
-    expect(settings).toContain("category.key === 'update' && appUpdateAvailable")
+    expect(settings).toContain("category.key === 'update' && updateBadgeVisible")
     expect(settings).toContain('v-model="manager.notifyAppUpdates"')
     expect(settings).toContain('saveAppUpdatePreference')
     expect(app).not.toContain('nav-update-indicator')

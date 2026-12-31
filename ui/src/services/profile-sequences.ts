@@ -103,7 +103,7 @@ export function moveEntry(model: SequenceExtension, side: 'prepend' | 'append', 
 }
 
 export type SequenceSource = 'prepend' | 'base' | 'append'
-export type SequenceSourceFilter = 'all' | SequenceSource | 'deleted'
+export type SequenceSourceFilter = 'all' | SequenceSource | 'deleted' | 'effective'
 export interface SequenceRow { item: SequenceEntry; side: SequenceSource; index: number; order: number; key: string; deleted: boolean }
 export function sequenceRows(base: SequenceEntry[], model: SequenceExtension): SequenceRow[] {
   const deleted = new Set(model.delete), rows: SequenceRow[] = []
@@ -112,6 +112,15 @@ export function sequenceRows(base: SequenceEntry[], model: SequenceExtension): S
     entries.forEach((item, index) => rows.push({ item, side, index, order: rows.length + 1, key: `${side}:${index}`, deleted: side === 'base' && deleted.has(entryIdentity(item)) }))
   }
   return rows
+}
+// 最终生效结果：前置全部 + 未被排除且通过黑白名单的订阅原始条目 + 后置全部（保持生效顺序）。
+// 规则/代理组不支持关键词筛选，因此只排除 marked-deleted 的原始条目。
+export function effectiveSequenceRows(rows: SequenceRow[], kind: SequenceKind, include: string[] = [], exclude: string[] = []): SequenceRow[] {
+  return rows.filter(row => {
+    if (row.side !== 'base') return true
+    if (row.deleted) return false
+    return kind !== 'proxies' || proxyKeywordVisible(entryIdentity(row.item), include, exclude)
+  })
 }
 export type SequenceSortColumn = 'order' | 'title' | 'type' | 'detail' | 'source'
 export interface SequenceColumnFilters { kind?: SequenceKind; type?: string; policy?: string; detail?: string }
@@ -126,7 +135,7 @@ export function filterSequenceRows(rows: SequenceRow[], search: string, source: 
   const term = search.trim().toLocaleLowerCase()
   const detail = filters.detail?.trim().toLocaleLowerCase() || ''
   return rows.filter(row => {
-    if (source !== 'all' && !(source === 'deleted' ? row.deleted : row.side === source)) return false
+    if (source !== 'all' && source !== 'effective' && !(source === 'deleted' ? row.deleted : row.side === source)) return false
     const fields = sequenceEntryFields(row.item, filters.kind || 'proxies')
     const text = typeof row.item === 'string' ? row.item : `${fields.title} ${fields.type} ${fields.detail}`
     return (!term || text.toLocaleLowerCase().includes(term)) && (!filters.type || fields.type === filters.type)

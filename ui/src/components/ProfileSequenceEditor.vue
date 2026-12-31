@@ -3,7 +3,7 @@ import AppSelect from '@/components/AppSelect.vue'
 import { t } from '@/services/i18n'
 
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
-import { baseEntries, copyGroup, effectiveEntries, emptySequence, entryIdentity, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, ruleParts, sequenceRows, filterSequenceRows, sortSequenceRows, sequenceEntryFields, sequenceEntrySummary, serializeKeywords, setOriginalExclusions } from '@/services/profile-sequences'
+import { baseEntries, copyGroup, effectiveEntries, effectiveSequenceRows, emptySequence, entryIdentity, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, ruleParts, sequenceRows, filterSequenceRows, sortSequenceRows, sequenceEntryFields, sequenceEntrySummary, serializeKeywords, setOriginalExclusions } from '@/services/profile-sequences'
 import type { NamedEntry, SequenceEditorData, SequenceEntry, SequenceExtension, SequenceKind, SequenceRow, SequenceSourceFilter, SequenceSortColumn } from '@/services/profile-sequences'
 import { parseProxyInput } from '@/services/proxy-uri'
 import { errorMessage } from '@/services/api'
@@ -23,7 +23,10 @@ const nodeInputId = `sequence-node-links-${useId()}`
 const nodePlaceholder = computed(() => `${t('每行一条 URI，也可粘贴 Base64 编码的节点列表')}\n${t('示例：')}trojan://password@example.com:443#Trojan\nsocks5://user:password@example.com:1080#SOCKS5`)
 const addSide = ref<'prepend' | 'append'>('prepend'), sourceFilter = ref<SequenceSourceFilter>('all')
 const baseSourceLabel = computed(() => props.global ? '订阅增强后' : '订阅原始')
-const sourceOptions = computed<{ value: SequenceSourceFilter; label: string }[]>(() => [{ value: 'all', label: '全部' }, { value: 'prepend', label: '前置' }, { value: 'base', label: baseSourceLabel.value }, { value: 'append', label: '后置' }, { value: 'deleted', label: '已排除' }])
+const sourceOptions = computed<{ value: SequenceSourceFilter; label: string }[]>(() => [
+  { value: 'all', label: '全部' }, { value: 'prepend', label: '前置' }, { value: 'base', label: baseSourceLabel.value },
+  { value: 'append', label: '后置' }, { value: 'deleted', label: '已排除' }, { value: 'effective', label: '最终生效' },
+])
 const ruleType = ref('DOMAIN'), payload = ref(''), policy = ref('DIRECT'), noResolve = ref(false)
 const groupType = ref('select'), name = ref(''), icon = ref(''), members = ref<string[]>([]), providers = ref<string[]>([])
 const url = ref('https://www.gstatic.com/generate_204'), interval = ref(300), timeout = ref(5000), tolerance = ref(50), expectedStatus = ref('*'), lazy = ref(true), strategy = ref('consistent-hashing')
@@ -51,6 +54,14 @@ const subRuleNames = computed(() => Object.keys((props.data.base['sub-rules'] ||
 const canNoResolve = computed(() => ['GEOIP', 'IP-ASN', 'IP-CIDR', 'IP-CIDR6', 'IP-SUFFIX', 'RULE-SET'].includes(ruleType.value))
 type Row = SequenceRow
 const allRows = computed(() => sequenceRows(originals.value, props.modelValue))
+const effectiveRows = computed(() => effectiveSequenceRows(allRows.value, props.kind, props.modelValue.include || [], props.modelValue.exclude || []))
+function sourceCount(value: SequenceSourceFilter): number {
+  if (value === 'effective') return effectiveRows.value.length
+  if (value === 'base') return originals.value.length
+  if (value === 'deleted') return allRows.value.filter(row => row.deleted).length
+  if (value === 'prepend' || value === 'append') return props.modelValue[value].length
+  return allRows.value.length
+}
 const typeFilter = ref(''), policyFilter = ref(''), detailFilter = ref('')
 const sortColumn = ref<SequenceSortColumn | null>(null), sortDirection = ref<'asc' | 'desc'>('asc')
 const typeOptions = computed(() => [...new Set(allRows.value.map(row => sequenceEntryFields(row.item, props.kind).type))].filter(Boolean).sort())
@@ -61,7 +72,7 @@ const columns = computed<{ key: SequenceSortColumn; label: string }[]>(() => [
   { key: 'title', label: props.kind === 'rules' ? t('规则内容') : t('{arg0}名称', { arg0: t(noun.value) }) },
   { key: 'type', label: t('类型') }, { key: 'detail', label: t(detailLabel.value) }, { key: 'source', label: t('来源') },
 ])
-const rows = computed(() => sortSequenceRows(filterSequenceRows(allRows.value, search.value, sourceFilter.value, { kind: props.kind, type: typeFilter.value, policy: policyFilter.value, detail: detailFilter.value }), props.kind, sortColumn.value, sortDirection.value))
+const rows = computed(() => sortSequenceRows(filterSequenceRows(sourceFilter.value === 'effective' ? effectiveRows.value : allRows.value, search.value, sourceFilter.value, { kind: props.kind, type: typeFilter.value, policy: policyFilter.value, detail: detailFilter.value }), props.kind, sortColumn.value, sortDirection.value))
 watch(() => rows.value.length, value => emit('view-count', value), { immediate: true })
 const viewChanged = computed(() => !!(search.value || sourceFilter.value !== 'all' || typeFilter.value || policyFilter.value || detailFilter.value || sortColumn.value))
 function resetView() { search.value = ''; sourceFilter.value = 'all'; typeFilter.value = ''; policyFilter.value = ''; detailFilter.value = ''; sortColumn.value = null; sortDirection.value = 'asc' }
@@ -213,7 +224,7 @@ function reorder(row: Row, delta: number) {
             <ProxyKeywordInput :model-value="modelValue.include || []" label="白名单关键词" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, include: $event })" />
             <ProxyKeywordInput :model-value="modelValue.exclude || []" label="黑名单关键词" :disabled="disabled" @update:model-value="emit('update:modelValue', { ...modelValue, exclude: $event })" />
           </div>
-          <p class="muted" aria-live="polite">{{ t('预览：保留 {arg0} 个订阅节点，排除 {arg1} 个', { arg0: keywordPreview.kept.length, arg1: keywordPreview.removed.length }) }}</p>
+          <p class="muted" aria-live="polite">{{ t('订阅原始节点：保留 {arg0} 个，排除 {arg1} 个；最终生效 {arg2} 个（含前置和后置节点）', { arg0: keywordPreview.kept.length, arg1: keywordPreview.removed.length, arg2: effectiveRows.length }) }}</p>
           <p v-if="keywordPreview.emptyWhitelist" class="sequence-error" role="alert">{{ t('白名单未命中任何订阅节点；应用前请调整关键词。') }}</p>
         </section>
       </template>
@@ -252,7 +263,7 @@ function reorder(row: Row, delta: number) {
     <div class="sequence-list-panel">
       <div class="rule-list-toolbar">
         <input v-model="search" :aria-label="t(`搜索${noun}`)" :placeholder="t(kind === 'rules' ? '搜索规则、类型或策略' : `搜索${noun}名称或类型`)" />
-        <div class="rule-source-filters" role="group" :aria-label="t('{arg0}来源', { arg0: t(noun) })"><button v-for="option in sourceOptions" :key="option.value" type="button" :aria-pressed="sourceFilter === option.value" :class="{ active: sourceFilter === option.value }" @click="sourceFilter = option.value">{{ t(option.label) }}<span v-if="option.value !== 'all'">{{ option.value === 'base' ? originals.length : option.value === 'deleted' ? allRows.filter(row => row.deleted).length : modelValue[option.value].length }}</span></button></div>
+        <div class="rule-source-filters" role="group" :aria-label="t('{arg0}来源', { arg0: t(noun) })"><template v-for="option in sourceOptions" :key="option.value"><span v-if="option.value === 'effective'" class="rule-source-filter-divider" aria-hidden="true" /><button type="button" :aria-pressed="sourceFilter === option.value" :class="{ active: sourceFilter === option.value }" :title="option.value === 'effective' ? t('最终生效：前置 + 未排除且通过黑白名单的订阅原始节点 + 后置') : undefined" @click="sourceFilter = option.value">{{ t(option.label) }}<span v-if="option.value !== 'all'">{{ sourceCount(option.value) }}</span></button></template></div>
         <label class="sequence-filter-field sequence-type-filter">{{ t('类型') }}<AppSelect v-model="typeFilter" :aria-label="t('筛选类型')" :options="[{ value: '', label: (t('全部类型')) }, ...(typeOptions).map((type) => ({ value: type, label: (type) }))]" /></label>
         <label v-if="kind === 'rules'" class="sequence-filter-field">{{ t('策略') }}<AppSelect v-model="policyFilter" :aria-label="t('筛选策略')" :options="[{ value: '', label: (t('全部策略')) }, ...(policyOptions).map((item) => ({ value: item, label: (item) }))]" /></label>
         <label v-else class="sequence-filter-field">{{ t(detailLabel) }}<input v-model="detailFilter" :aria-label="t(kind === 'proxies' ? '筛选服务器' : '筛选成员或集合')" :placeholder="t(kind === 'proxies' ? '输入服务器地址或端口' : '输入成员或集合名称')" /></label>

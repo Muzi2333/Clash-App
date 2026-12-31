@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copyGroup, effectiveEntries, emptySequence, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, proxyKeywordVisible, ruleParts, serializeKeywords, serializeSequence, sequenceRows, filterSequenceRows, sortSequenceRows, setOriginalExclusions } from './profile-sequences'
+import { copyGroup, effectiveEntries, effectiveSequenceRows, emptySequence, entryIdentity, makeRule, moveEntry, parseSequence, parseKeywords, previewProxyKeywordFilter, proxyKeywordVisible, ruleParts, serializeKeywords, serializeSequence, sequenceRows, filterSequenceRows, sortSequenceRows, setOriginalExclusions } from './profile-sequences'
 import { parseProxyInput, parseProxyURI } from './proxy-uri'
 
 describe('proxy keyword filtering', () => {
@@ -167,5 +167,27 @@ describe('proxy URI import', () => {
     expect(parseProxyURI('tuic://uuid:pass@host.test?congestion-controller=bbr')).toMatchObject({ uuid: 'uuid', password: 'pass', 'congestion-controller': 'bbr' })
     expect(parseProxyURI('https://user:pass@host.test#https')).toMatchObject({ type: 'http', tls: true, username: 'user', password: 'pass', port: 443 })
     expect(parseProxyURI('socks5://user:pass@host.test:1080')).toMatchObject({ type: 'socks5', username: 'user', password: 'pass' })
+  })
+})
+
+describe('effective sequence rows', () => {
+  it('combines prepend, kept originals and append in effective order', () => {
+    const base = [{ name: '香港 01', type: 'vless' }, { name: '美国 01', type: 'vless' }, { name: '日本 AWS', type: 'vless' }]
+    const model = { prepend: [{ name: '前置节点', type: 'ss' }], append: [{ name: '后置节点', type: 'ss' }], delete: [], include: [], exclude: ['AWS'] }
+    const effective = effectiveSequenceRows(sequenceRows(base, model), 'proxies', model.include, model.exclude)
+    expect(effective.map(row => [row.side, entryIdentity(row.item)])).toEqual([['prepend', '前置节点'], ['base', '香港 01'], ['base', '美国 01'], ['append', '后置节点']])
+  })
+  it('drops deleted originals and applies whitelist without affecting manual nodes', () => {
+    const base = [{ name: '香港 01', type: 'vless' }, { name: '美国 01', type: 'vless' }]
+    const model = { prepend: [{ name: '美国 专线', type: 'ss' }], append: [{ name: '香港 手动', type: 'ss' }], delete: ['美国 01'], include: ['香港'], exclude: [] }
+    const effective = effectiveSequenceRows(sequenceRows(base, model), 'proxies', model.include, model.exclude)
+    expect(effective.map(row => entryIdentity(row.item))).toEqual(['美国 专线', '香港 01', '香港 手动'])
+    expect(filterSequenceRows(effective, '', 'effective')).toHaveLength(3)
+  })
+  it('only removes excluded originals for rules and ignores keyword filters', () => {
+    const base = ['DOMAIN,a.test,DIRECT', 'DOMAIN,b.test,REJECT']
+    const model = { prepend: ['DOMAIN,c.test,DIRECT'], append: [], delete: ['DOMAIN,b.test,REJECT'], include: ['!a'], exclude: ['a'] }
+    const effective = effectiveSequenceRows(sequenceRows(base, model), 'rules', model.include, model.exclude)
+    expect(effective.map(row => entryIdentity(row.item))).toEqual(['DOMAIN,c.test,DIRECT', 'DOMAIN,a.test,DIRECT'])
   })
 })

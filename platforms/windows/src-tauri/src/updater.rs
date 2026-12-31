@@ -15,6 +15,11 @@ fn message_box(title: &str, body: &str) {
 }
 
 #[tauri::command]
+pub fn get_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
 pub async fn check_app_update(app: AppHandle) -> Result<serde_json::Value, String> {
     let current_version = app.package_info().version.to_string();
     let updater = app.updater().map_err(|error| error.to_string())?;
