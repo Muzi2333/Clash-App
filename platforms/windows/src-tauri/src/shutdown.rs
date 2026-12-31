@@ -10,12 +10,17 @@
 //! 3. 安装器 / 卸载器覆盖文件前：`clash.exe --clash-installer-stop=graceful|force` 子命令。
 //!    安装器通过命名事件请求正在运行的实例优雅退出（会先关闭代理与 TUN），超时后由用户确认
 //!    再进入 force 模式按安装目录精确结束残留进程。
+//!
+//! 退出顺序（所有路径统一）：关闭系统代理 → 停止托管内核/释放 TUN → 验证 → 终止 sidecar → 退出进程。
+//! 清理通过全局状态机 + 条件变量保证只执行一次；并发调用方会等待同一次清理完成后再继续退出，
+//! 不会出现“清理未完成就杀 helper / 退出进程”的竞态。
 
 use std::ffi::c_void;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -40,9 +45,24 @@ const PROCESS_TERMINATE: u32 = 0x0001;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
 
-static CLEANUP_DONE: AtomicBool = AtomicBool::new(false);
+const HELPER_CLEANUP_BUDGET_MS: u64 = 1400;
+const CORE_FALLBACK_WAIT_MS: u64 = 1200;
+
 static EXITING: AtomicBool = AtomicBool::new(false);
 static ORIGINAL_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CleanupStatus {
+    Idle,
+    Running,
+    Done,
+}
+
+static CLEANUP: OnceLock<(Mutex<CleanupStatus>, Condvar)> = OnceLock::new();
+
+fn cleanup_state() -> &'static (Mutex<CleanupStatus>, Condvar) {
+    CLEANUP.get_or_init(|| (Mutex::new(CleanupStatus::Idle), Condvar::new()))
+}
 
 #[repr(C)]
 struct ProcessEntry32W {
@@ -127,6 +147,31 @@ fn notify_proxy_change() {
     }
 }
 
+fn proxy_server_is_loopback(server: &str) -> bool {
+    let trimmed = server.trim().to_ascii_lowercase();
+    trimmed.is_empty()
+        || trimmed.starts_with("127.0.0.1:")
+        || trimmed.starts_with("localhost:")
+        || trimmed.starts_with("http://127.0.0.1:")
+        || trimmed.starts_with("http://localhost:")
+        || trimmed.starts_with("https://127.0.0.1:")
+        || trimmed.starts_with("https://localhost:")
+        || trimmed == "127.0.0.1"
+        || trimmed == "localhost"
+}
+
+/// 当前系统代理是否开启且指向本机回环地址（即 Clash 托管的系统代理）。
+pub fn proxy_loopback_enabled() -> bool {
+    use windows_registry::CURRENT_USER;
+    let Ok(key) = CURRENT_USER.open(INTERNET_SETTINGS_KEY) else {
+        return false;
+    };
+    if key.get_u32("ProxyEnable").unwrap_or(0) != 1 {
+        return false;
+    }
+    proxy_server_is_loopback(&key.get_string("ProxyServer").unwrap_or_default())
+}
+
 /// 仅当当前系统代理指向本机回环地址时才关闭 ProxyEnable，避免误关用户自己的外部代理。
 /// 不修改 proxy-environment.json，下次启动 helper 会按用户原设置重新开启代理。
 pub fn disable_system_proxy_fast() -> bool {
@@ -138,18 +183,11 @@ pub fn disable_system_proxy_fast() -> bool {
     else {
         return false;
     };
-    let enabled = key.get_u32("ProxyEnable").unwrap_or(0) == 1;
-    if !enabled {
+    if key.get_u32("ProxyEnable").unwrap_or(0) != 1 {
         return false;
     }
     let server = key.get_string("ProxyServer").unwrap_or_default();
-    let trimmed = server.trim();
-    let loopback = trimmed.is_empty()
-        || trimmed.starts_with("127.0.0.1:")
-        || trimmed.starts_with("localhost:")
-        || trimmed.starts_with("http://127.0.0.1:")
-        || trimmed.starts_with("http://localhost:");
-    if !loopback {
+    if !proxy_server_is_loopback(&server) {
         return false;
     }
     if key.set_u32("ProxyEnable", 0).is_err() {
@@ -159,110 +197,9 @@ pub fn disable_system_proxy_fast() -> bool {
     true
 }
 
-/// 关闭系统代理并停止托管内核（释放 TUN）。幂等；任何一步失败都不影响另一条兜底路径。
-pub fn cleanup_network(budget_ms: u64) {
-    if CLEANUP_DONE.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let proxy_off = disable_system_proxy_fast();
-    let result = core_control::shutdown_cleanup(budget_ms);
-    log_line(&format!(
-        "network cleanup: proxy_off={proxy_off}, helper={result:?}"
-    ));
-}
-
-/// 托盘退出、更新重启、安装器优雅退出信号统一走这里。
-pub fn exit_app(app: &AppHandle) {
-    if EXITING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    cleanup_network(1500);
-    sidecars::shutdown_all(app);
-    app.exit(0);
-}
-
-unsafe extern "system" fn main_window_proc(
-    hwnd: *mut c_void,
-    message: u32,
-    wparam: usize,
-    lparam: isize,
-) -> isize {
-    if message == WM_QUERYENDSESSION {
-        // 关机/注销：同步、快速地把系统代理和 TUN 关掉，再放行关机。
-        cleanup_network(1200);
-        return 1;
-    }
-    if message == WM_ENDSESSION && wparam != 0 {
-        // 兜底：部分场景只收到 WM_ENDSESSION。
-        cleanup_network(600);
-    }
-    let previous = ORIGINAL_WNDPROC.load(Ordering::SeqCst);
-    if previous != 0 {
-        CallWindowProcW(previous, hwnd, message, wparam, lparam)
-    } else {
-        0
-    }
-}
-
-/// 在 setup 中调用：创建优雅退出事件并监听；同时子类化主窗口捕获关机消息。
-pub fn install(app: &AppHandle) {
-    let name = wide(EVENT_NAME);
-    let event = unsafe { CreateEventW(std::ptr::null_mut(), 1, 0, name.as_ptr()) };
-    if event.is_null() || event == INVALID_HANDLE_VALUE {
-        log_line("failed to create graceful quit event");
-    } else {
-        let handle = event as isize;
-        let app_handle = app.clone();
-        thread::spawn(move || {
-            let wait = unsafe { WaitForSingleObject(handle as *mut c_void, u32::MAX) };
-            if wait == WAIT_OBJECT_0 {
-                log_line("graceful quit event received");
-                exit_app(&app_handle);
-            }
-        });
-    }
-
-    if let Some(window) = app.get_webview_window("main") {
-        if let Ok(hwnd) = window.hwnd() {
-            let raw = hwnd.0 as *mut c_void;
-            let previous = unsafe {
-                SetWindowLongPtrW(
-                    raw,
-                    GWLP_WNDPROC,
-                    main_window_proc as *const () as usize as isize,
-                )
-            };
-            if previous != 0 {
-                ORIGINAL_WNDPROC.store(previous, Ordering::SeqCst);
-            } else {
-                log_line("failed to subclass main window for shutdown handling");
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
-// 安装器 / 卸载器子命令：clash.exe --clash-installer-stop=graceful|force
+// 进程枚举（仅匹配本安装目录 exe 与本应用托管的 mihomo）
 // ---------------------------------------------------------------------------
-
-pub enum InstallerStopMode {
-    Graceful,
-    Force,
-}
-
-/// 解析安装器停止参数；非该模式返回 None，程序继续正常启动。
-pub fn installer_stop_mode() -> Option<InstallerStopMode> {
-    for arg in std::env::args().skip(1) {
-        if let Some(value) = arg.strip_prefix(INSTALLER_FLAG) {
-            return match value.trim().to_ascii_lowercase().as_str() {
-                "force" => Some(InstallerStopMode::Force),
-                "graceful" => Some(InstallerStopMode::Graceful),
-                _ => None,
-            };
-        }
-    }
-    None
-}
 
 fn normalize(path: &str) -> String {
     let trimmed = path.trim();
@@ -386,6 +323,215 @@ fn collect_targets() -> Vec<Target> {
     targets
 }
 
+fn managed_core_targets() -> Vec<Target> {
+    collect_targets()
+        .into_iter()
+        .filter(|target| target.kind == TargetKind::Core)
+        .collect()
+}
+
+fn wait_for_no_managed_core(timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if managed_core_targets().is_empty() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(80));
+    }
+}
+
+fn terminate_managed_cores() -> bool {
+    let targets = managed_core_targets();
+    for target in &targets {
+        if terminate_pid(target.pid) {
+            log_line(&format!(
+                "fallback terminated managed core pid={} path={}",
+                target.pid, target.path
+            ));
+        }
+    }
+    wait_for_no_managed_core(Duration::from_millis(CORE_FALLBACK_WAIT_MS))
+}
+
+// ---------------------------------------------------------------------------
+// 统一清理状态机
+// ---------------------------------------------------------------------------
+
+/// 真正执行一次清理：顺序为 关闭系统代理 → 停止内核/释放 TUN → 兜底强杀托管内核 → 再次确认代理关闭。
+/// 返回后系统代理（若原本指向本机）与 TUN 均已关闭；helper 仍存活以便调用方随后终止 sidecar。
+fn perform_cleanup() -> bool {
+    let started = Instant::now();
+    // 1) 先关闭系统代理：即使后续停止内核耗时或失败，系统也不会被留在“代理指向已停端口”的状态。
+    let mut proxy_first = disable_system_proxy_fast();
+    if !proxy_first && proxy_loopback_enabled() {
+        thread::sleep(Duration::from_millis(60));
+        proxy_first = disable_system_proxy_fast();
+    }
+
+    // 2) 请求 helper 关闭代理并快速停止托管内核（释放 wintun 与 TUN 路由）。
+    let helper_result = core_control::shutdown_cleanup(HELPER_CLEANUP_BUDGET_MS);
+
+    // 3) 若 helper 未能在时限内让托管内核退出，直接按托管路径强杀 mihomo，确保 TUN 不会残留。
+    let mut cores_gone = wait_for_no_managed_core(Duration::from_millis(250));
+    let mut fallback_used = false;
+    if !cores_gone {
+        fallback_used = true;
+        cores_gone = terminate_managed_cores();
+    }
+
+    // 4) 最后再确认一次系统代理已关闭（helper 可能在清理中再次写入过代理状态）。
+    if proxy_loopback_enabled() {
+        disable_system_proxy_fast();
+    }
+    let proxy_ok = !proxy_loopback_enabled();
+    let elapsed = started.elapsed().as_millis();
+    log_line(&format!(
+        "cleanup done in {elapsed}ms: proxy_first={proxy_first}, proxy_ok={proxy_ok}, helper={helper_result:?}, cores_gone={cores_gone}, fallback={fallback_used}"
+    ));
+    proxy_ok && cores_gone
+}
+
+/// 确保清理已完成：首次调用执行清理；并发调用方等待同一次清理完成，不会提前继续退出流程。
+/// 返回 true 表示清理已执行结束（不代表每一步都成功，失败会记录日志并已尽力兜底）。
+pub fn ensure_cleanup(max_wait: Duration) -> bool {
+    let deadline = Instant::now() + max_wait;
+    let (lock, condvar) = cleanup_state();
+    let mut status = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    loop {
+        match *status {
+            CleanupStatus::Done => return true,
+            CleanupStatus::Idle => {
+                *status = CleanupStatus::Running;
+                drop(status);
+                let _ = perform_cleanup();
+                let (lock, condvar) = cleanup_state();
+                let mut status = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                *status = CleanupStatus::Done;
+                condvar.notify_all();
+                return true;
+            }
+            CleanupStatus::Running => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    log_line("cleanup wait timed out while another cleanup is running");
+                    return false;
+                }
+                let (guard, _) = condvar
+                    .wait_timeout(status, remaining)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                status = guard;
+            }
+        }
+    }
+}
+
+/// 兼容入口：在给定预算内触发/等待清理完成（合并并发调用）。
+pub fn cleanup_network(budget_ms: u64) {
+    ensure_cleanup(Duration::from_millis(budget_ms.clamp(300, 5000)));
+}
+
+/// 阻塞式清理入口，用于更新器 `on_before_exit`（`std::process::exit` 之前必须同步完成）。
+pub fn cleanup_network_blocking(budget_ms: u64) {
+    cleanup_network(budget_ms);
+}
+
+/// 托盘退出、安装器优雅退出信号、正常退出统一走这里：先确保清理完成，再终止 sidecar 并退出。
+pub fn exit_app(app: &AppHandle) {
+    if EXITING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    // 清理本身有上限（代理直写 + helper 1.4s + 兜底 1.2s），这里等待足够时间确保顺序完成。
+    ensure_cleanup(Duration::from_millis(5000));
+    sidecars::shutdown_all(app);
+    app.exit(0);
+}
+
+unsafe extern "system" fn main_window_proc(
+    hwnd: *mut c_void,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
+    if message == WM_QUERYENDSESSION {
+        // 关机/注销：同步、快速地把系统代理和 TUN 关掉，再放行关机。
+        ensure_cleanup(Duration::from_millis(2600));
+        return 1;
+    }
+    if message == WM_ENDSESSION && wparam != 0 {
+        // 兜底：部分场景只收到 WM_ENDSESSION。
+        ensure_cleanup(Duration::from_millis(1200));
+    }
+    let previous = ORIGINAL_WNDPROC.load(Ordering::SeqCst);
+    if previous != 0 {
+        CallWindowProcW(previous, hwnd, message, wparam, lparam)
+    } else {
+        0
+    }
+}
+
+/// 在 setup 中调用：创建优雅退出事件并监听；同时子类化主窗口捕获关机消息。
+pub fn install(app: &AppHandle) {
+    let name = wide(EVENT_NAME);
+    let event = unsafe { CreateEventW(std::ptr::null_mut(), 1, 0, name.as_ptr()) };
+    if event.is_null() || event == INVALID_HANDLE_VALUE {
+        log_line("failed to create graceful quit event");
+    } else {
+        let handle = event as isize;
+        let app_handle = app.clone();
+        thread::spawn(move || {
+            let wait = unsafe { WaitForSingleObject(handle as *mut c_void, u32::MAX) };
+            if wait == WAIT_OBJECT_0 {
+                log_line("graceful quit event received");
+                exit_app(&app_handle);
+            }
+        });
+    }
+
+    if let Some(window) = app.get_webview_window("main") {
+        if let Ok(hwnd) = window.hwnd() {
+            let raw = hwnd.0 as *mut c_void;
+            let previous = unsafe {
+                SetWindowLongPtrW(
+                    raw,
+                    GWLP_WNDPROC,
+                    main_window_proc as *const () as usize as isize,
+                )
+            };
+            if previous != 0 {
+                ORIGINAL_WNDPROC.store(previous, Ordering::SeqCst);
+            } else {
+                log_line("failed to subclass main window for shutdown handling");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 安装器 / 卸载器子命令：clash.exe --clash-installer-stop=graceful|force
+// ---------------------------------------------------------------------------
+
+pub enum InstallerStopMode {
+    Graceful,
+    Force,
+}
+
+/// 解析安装器停止参数；非该模式返回 None，程序继续正常启动。
+pub fn installer_stop_mode() -> Option<InstallerStopMode> {
+    for arg in std::env::args().skip(1) {
+        if let Some(value) = arg.strip_prefix(INSTALLER_FLAG) {
+            return match value.trim().to_ascii_lowercase().as_str() {
+                "force" => Some(InstallerStopMode::Force),
+                "graceful" => Some(InstallerStopMode::Graceful),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
 fn signal_graceful_quit() -> bool {
     let name = wide(EVENT_NAME);
     let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
@@ -414,7 +560,7 @@ fn terminate_targets() -> bool {
     for target in collect_targets() {
         if terminate_pid(target.pid) {
             log_line(&format!(
-                "force terminated {:?} pid={} path={}",
+                "force terminated kind={} pid={} path={}",
                 target.kind as u8, target.pid, target.path
             ));
         }
@@ -446,13 +592,16 @@ pub fn run_installer_stop(mode: InstallerStopMode) -> i32 {
         return 0;
     }
     if !matches!(mode, InstallerStopMode::Force) {
-        // 没有外壳在运行，只剩上次异常退出遗留的 sidecar / 内核：安全清理即可。
+        // 没有外壳在运行，只剩上次异常退出遗留的 sidecar / 内核：关闭代理后安全清理即可。
         let shell_alive = collect_targets()
             .iter()
             .any(|target| target.kind == TargetKind::Shell);
         if !shell_alive {
             let _ = disable_system_proxy_fast();
             if terminate_targets() {
+                if proxy_loopback_enabled() {
+                    disable_system_proxy_fast();
+                }
                 log_line("orphan sidecars terminated in graceful mode");
                 return 0;
             }
@@ -460,13 +609,19 @@ pub fn run_installer_stop(mode: InstallerStopMode) -> i32 {
         log_line("graceful quit timed out");
         return 1;
     }
-    // 强制模式：先直接关闭指向本机的系统代理，确保即使外壳已卡死也不会把代理留给下次开机的系统；
-    // 随后优雅信号已发出仍未退出的，再按精确路径结束进程树。
+    // 强制模式：先直接关闭指向本机的系统代理，确保即使外壳已卡死也不会把代理留给系统；
+    // 随后优雅信号已发出仍未退出的，再按精确路径结束进程树（先内核，再 sidecar，最后外壳）。
     let _ = disable_system_proxy_fast();
     if signalled && wait_until_gone(Duration::from_millis(1200)) {
+        if proxy_loopback_enabled() {
+            disable_system_proxy_fast();
+        }
         return 0;
     }
     if terminate_targets() {
+        if proxy_loopback_enabled() {
+            disable_system_proxy_fast();
+        }
         log_line("force stop completed");
         0
     } else {

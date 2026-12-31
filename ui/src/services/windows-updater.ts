@@ -6,7 +6,7 @@ declare global {
   interface Window { __TAURI_INTERNALS__?: TauriCore }
 }
 
-export type WindowsUpdaterCommand = 'check_app_update' | 'install_app_update' | 'get_app_version' | 'get_autostart_enabled' | 'set_autostart_enabled'
+export type WindowsUpdaterCommand = 'check_app_update' | 'install_app_update' | 'get_update_progress' | 'get_app_version' | 'get_autostart_enabled' | 'set_autostart_enabled'
 
 export function invokeWindowsUpdater<T>(command: WindowsUpdaterCommand, args: Record<string, unknown> = {}): Promise<T> {
   if (runtime.value.platform !== 'windows') return Promise.reject(new Error('Windows 更新器仅适用于 Windows 桌面版'))
@@ -15,6 +15,6 @@ export function invokeWindowsUpdater<T>(command: WindowsUpdaterCommand, args: Re
   return invoke<T>(command, args)
 }
 
-export async function checkWindowsAppUpdate(): Promise<AppUpdateInfo> {
-  return invokeWindowsUpdater<AppUpdateInfo>('check_app_update')
+export async function checkWindowsAppUpdate(force = false): Promise<AppUpdateInfo> {
+  return invokeWindowsUpdater<AppUpdateInfo>('check_app_update', { force })
 }

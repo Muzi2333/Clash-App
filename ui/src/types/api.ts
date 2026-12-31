@@ -201,6 +201,8 @@ export interface ProfileItem {
   type: 'remote' | 'local' | string
   current?: boolean
   url?: string
+  website?: string
+  profileWebPageUrl?: string
   sourcePath?: string
   updatedAt?: number
   lastError?: string

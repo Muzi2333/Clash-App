@@ -2363,5 +2363,17 @@
   "最终生效：前置 + 未排除且通过黑白名单的订阅原始节点 + 后置": "Final effective: prepend + subscription original nodes kept after exclusions and keyword filters + append",
   "订阅原始节点：保留 {arg0} 个，排除 {arg1} 个；最终生效 {arg2} 个（含前置和后置节点）": "Subscription originals: keeping {arg0}, excluding {arg1}; {arg2} in effect in total (including prepend and append nodes)",
   "白名单未命中任何订阅节点；应用前请调整关键词。": "The allowlist matches no subscription nodes. Adjust the keywords before applying.",
-  "{arg0} 必须是关键词列表": "{arg0} must be a keyword list"
+  "{arg0} 必须是关键词列表": "{arg0} must be a keyword list",
+  "订阅官网": "Subscription website",
+  "（可选）": "(optional)",
+  "例如：https://example.com": "e.g. https://example.com",
+  "已根据订阅地址自动识别，请确认官网地址": "Auto-detected from the subscription URL — please confirm the website address",
+  "填写后会在配置列表显示“订阅充值官网”入口；可留空或随时修改。": "When set, a \"Recharge website\" link is shown in the subscription list; leave empty or edit at any time.",
+  "订阅充值官网": "Recharge website",
+  "订阅官网必须是有效的 http/https 地址，留空则不显示官网入口": "The subscription website must be a valid http/https URL; leave empty to hide the link",
+  "正在向 GitHub 校验更新信息…": "Verifying update information with GitHub…",
+  "下载完成后将自动校验签名并启动安装程序，期间请勿退出应用。": "The signature is verified and the installer starts automatically after download; do not exit the app.",
+  "正在安装更新，应用即将重启…": "Installing update; the app will restart shortly…",
+  "检查超时：GitHub 响应较慢，请检查网络或代理后重试": "Check timed out: GitHub responded slowly. Check your network or proxy and try again.",
+  "GitHub 响应较慢，请检查网络或代理后重试": "GitHub responded slowly. Check your network or proxy and try again."
 }

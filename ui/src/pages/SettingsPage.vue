@@ -196,6 +196,18 @@ const { available: appUpdateAvailable, info: appUpdate, applyResult: applyAppUpd
 const { items: releaseItems, currentItem: releaseCurrentItem, currentVersion: releaseCurrentVersion, refreshing: releaseRefreshing, error: releaseError, fetchedAt: releaseFetchedAt, stale: releaseStale, initialize: initializeReleaseCatalog, refresh: refreshReleaseCatalog } = useReleaseCatalog()
 const nativeAppUpdater = computed(() => runtime.value.platform === 'windows')
 const installingNativeUpdate = ref(false)
+type NativeUpdateProgress = { stage?: string; version?: string; downloaded?: number; total?: number | null; percent?: number; error?: string }
+const nativeUpdateProgress = ref<NativeUpdateProgress>({ stage: 'idle' })
+const appUpdateCheckSeconds = ref(0)
+let appUpdateCheckTimer: number | undefined
+let nativeProgressTimer: number | undefined
+let nativeInFlight: Promise<AppUpdateInfo> | null = null
+let nativeLastResult: AppUpdateInfo | null = null
+let nativeLastCheckAt = 0
+const NATIVE_CHECK_CACHE_MS = 60_000
+const NATIVE_CHECK_TIMEOUT_MS = 15_000
+const nativeUpdatePercent = computed(() => typeof nativeUpdateProgress.value.percent === 'number' ? nativeUpdateProgress.value.percent : -1)
+const nativeUpdateStageLabel = computed(() => ({ downloading: '正在下载更新…', verifying: '正在校验更新包…', installing: '正在安装更新，应用即将重启…', error: '更新失败' } as Record<string, string>)[String(nativeUpdateProgress.value.stage || '')] || '正在准备更新…')
 const updateListVisible = computed(() => nativeAppUpdater.value || runtime.value.capabilities.appUpdates)
 const { status: appInstall, supported: appInstallSupported, reason: appInstallReason, disconnected: appInstallDisconnected, active: appInstallActive, progressVisible: appInstallProgressVisible, refresh: refreshAppInstall, start: startAppInstall, clearing: clearingAppInstall, clearFailure } = useAppInstall()
 const appInstallMessage = computed(() => appInstallDisconnected.value ? '正在等待应用重新连接…' : ({ idle: '', queued: '正在准备更新…', downloading: '正在下载更新…', verifying: '正在校验更新包…', installing: '正在安装更新，应用会短暂断开…', restarting: '正在启动新版应用…', success: '更新完成', error: '更新失败' })[appInstall.value.stage])
@@ -628,19 +640,78 @@ async function testController() {
   finally { busy.value = '' }
 }
 async function retryBootstrap() { busy.value = 'bootstrap'; try { await api('/api/core/bootstrap/retry', { method: 'POST' }); notify('Mihomo Core 已准备完成'); await load() } catch (cause) { notify(errorMessage(cause), true) } finally { busy.value = '' } }
-async function checkAppUpdate() {
-  busy.value = 'app-update'
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(message)), ms)
+    promise.then(
+      value => { window.clearTimeout(timer); resolve(value) },
+      cause => { window.clearTimeout(timer); reject(cause) },
+    )
+  })
+}
+
+// 检查更新：复用 60 秒内的结果与进行中的请求；进入更新页/刷新列表时后台预取，
+// 用户点击“检查更新”通常可立即得到结果，只有确实需要重新联网时才显示等待状态。
+function nativeCheckUpdate(force = false): Promise<AppUpdateInfo> {
+  if (!force && nativeLastResult && Date.now() - nativeLastCheckAt < NATIVE_CHECK_CACHE_MS) return Promise.resolve(nativeLastResult)
+  if (nativeInFlight) return nativeInFlight
+  const request = invokeWindowsUpdater<AppUpdateInfo>('check_app_update', { force })
+    .then(result => {
+      nativeLastResult = result
+      nativeLastCheckAt = Date.now()
+      return result
+    })
+    .finally(() => { if (nativeInFlight === request) nativeInFlight = null })
+  nativeInFlight = request
+  return request
+}
+function applyNativeUpdateResult(result: AppUpdateInfo) {
+  appUpdate.value = result
+  applyAppUpdateResult(result)
+}
+function prefetchNativeAppUpdate() {
+  if (!nativeAppUpdater.value || busy.value === 'app-update' || installingNativeUpdate.value) return
+  void nativeCheckUpdate(false)
+    .then(result => { if (busy.value !== 'app-update' && !installingNativeUpdate.value) applyNativeUpdateResult(result) })
+    .catch(() => undefined)
+}
+async function pollNativeUpdateProgress() {
   try {
-    const result = nativeAppUpdater.value ? await invokeWindowsUpdater<AppUpdateInfo>('check_app_update') : await checkAppUpdateNotice()
-    appUpdate.value = result
-    applyAppUpdateResult(result)
-    if (result.updateAvailable) {
-      notify(`发现新版本 v${latestAppVersion.value}`)
-      void refreshReleaseCatalog()
-    } else if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
+    const progress = await invokeWindowsUpdater<NativeUpdateProgress>('get_update_progress')
+    if (progress && typeof progress === 'object') nativeUpdateProgress.value = progress
+  } catch { /* 忽略单次轮询失败 */ }
+}
+function startNativeProgressPolling() {
+  stopNativeProgressPolling()
+  void pollNativeUpdateProgress()
+  nativeProgressTimer = window.setInterval(() => { void pollNativeUpdateProgress() }, 300)
+}
+function stopNativeProgressPolling() {
+  if (nativeProgressTimer !== undefined) {
+    window.clearInterval(nativeProgressTimer)
+    nativeProgressTimer = undefined
+  }
+}
+async function checkAppUpdate() {
+  if (busy.value === 'app-update' || installingNativeUpdate.value) return
+  busy.value = 'app-update'
+  appUpdateCheckSeconds.value = 0
+  if (appUpdateCheckTimer !== undefined) window.clearInterval(appUpdateCheckTimer)
+  appUpdateCheckTimer = window.setInterval(() => { appUpdateCheckSeconds.value += 1 }, 1000)
+  try {
+    const result = nativeAppUpdater.value
+      ? await withTimeout(nativeCheckUpdate(false), NATIVE_CHECK_TIMEOUT_MS, 'GitHub 响应较慢，请检查网络或代理后重试')
+      : await checkAppUpdateNotice()
+    applyNativeUpdateResult(result)
+    if (result.updateAvailable) notify(`发现新版本 v${latestAppVersion.value}`)
+    else if (!result.sourceConfigured) notify('当前构建未绑定公开 Release 仓库，请从 GitHub Releases 下载并安装')
     else notify('当前已经是最新版本')
   } catch (cause) { notify(`检查更新失败：${errorMessage(cause)}`, true) }
-  finally { busy.value = '' }
+  finally {
+    if (appUpdateCheckTimer !== undefined) { window.clearInterval(appUpdateCheckTimer); appUpdateCheckTimer = undefined }
+    appUpdateCheckSeconds.value = 0
+    busy.value = ''
+  }
 }
 async function clearAppInstallFailure() {
   const confirmed = appInstall.value.outcomeUnknown === true
@@ -660,13 +731,19 @@ function openAppUpdate() {
 }
 async function installAppUpdate() {
   if (nativeAppUpdater.value) {
+    if (installingNativeUpdate.value || busy.value === 'app-update') return
     installingNativeUpdate.value = true
     busy.value = 'app-update'
+    nativeUpdateProgress.value = { stage: 'downloading', downloaded: 0, total: null, percent: 0 }
+    startNativeProgressPolling()
     try {
       await invokeWindowsUpdater<void>('install_app_update')
     } catch (cause) {
+      stopNativeProgressPolling()
+      nativeUpdateProgress.value = { stage: 'idle' }
       notify(`更新失败：${errorMessage(cause)}`, true)
     } finally {
+      stopNativeProgressPolling()
       installingNativeUpdate.value = false
       busy.value = ''
     }
@@ -814,7 +891,10 @@ async function updateGeoData() {
 async function initialize() {
   if (!categories.value.some(category => category.key === open.value)) open.value = 'core'
   await load(false)
-  if (open.value === 'update') void initializeReleaseCatalog()
+  if (open.value === 'update') {
+    const catalogReady = initializeReleaseCatalog()
+    if (nativeAppUpdater.value) void catalogReady.then(() => prefetchNativeAppUpdate())
+  }
   if (open.value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
 }
 async function refreshPage() {
@@ -822,12 +902,19 @@ async function refreshPage() {
   if (open.value === 'update') {
     await initializeReleaseCatalog()
     await refreshReleaseCatalog()
+    if (nativeAppUpdater.value) void nativeCheckUpdate(true).then(applyNativeUpdateResult).catch(() => undefined)
   }
 }
 defineExpose({ refreshPage })
 watch(open, value => {
-  if (value === 'update') void initializeReleaseCatalog()
+  if (value === 'update') {
+    const catalogReady = initializeReleaseCatalog()
+    if (nativeAppUpdater.value) void catalogReady.then(() => prefetchNativeAppUpdate())
+  }
   if (value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
+})
+watch(releaseFetchedAt, () => {
+  if (open.value === 'update') prefetchNativeAppUpdate()
 })
 function refreshPlatformOnFocus() {
   if (open.value !== 'behavior') return
@@ -842,6 +929,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshPlatformOnFocus)
   window.removeEventListener('clash-autostart-changed', onAutostartChanged)
+  stopNativeProgressPolling()
+  if (appUpdateCheckTimer !== undefined) window.clearInterval(appUpdateCheckTimer)
 })
 </script>
 
@@ -1123,7 +1212,13 @@ onBeforeUnmount(() => {
               <span class="app-update-preference-copy"><strong>{{ t("更新提示") }}</strong><small>{{ t("启动时自动检查，有新版本时显示提示") }}</small></span>
               <label class="switch" :title="t('启用更新提示')"><input v-model="manager.notifyAppUpdates" :aria-label="t('启用更新提示')" type="checkbox" @change="saveAppUpdatePreference"><span /></label>
             </div>
-            <p v-if="installingNativeUpdate" class="hint" role="status" aria-live="polite">{{ t('正在下载并安装更新，完成后应用将自动重启…') }}</p>
+            <div v-if="nativeAppUpdater && installingNativeUpdate" class="app-install-progress native-update-progress" role="status" aria-live="polite">
+              <div class="app-install-progress-head"><strong>{{ t(nativeUpdateStageLabel) }}</strong><span v-if="nativeUpdatePercent >= 0">{{ nativeUpdatePercent }}%</span></div>
+              <progress v-if="nativeUpdatePercent >= 0" :value="nativeUpdatePercent" max="100" :aria-label="t('应用更新进度')" />
+              <small v-if="nativeUpdateProgress.total">{{ formatBytes(nativeUpdateProgress.downloaded || 0) }} / {{ formatBytes(nativeUpdateProgress.total) }}</small>
+              <small>{{ t('下载完成后将自动校验签名并启动安装程序，期间请勿退出应用。') }}</small>
+            </div>
+            <p v-else-if="busy === 'app-update' && nativeAppUpdater" class="hint" role="status" aria-live="polite">{{ t('正在向 GitHub 校验更新信息…') }}<template v-if="appUpdateCheckSeconds >= 3"> · {{ appUpdateCheckSeconds }}s</template></p>
 
             <p v-if="appUpdate.directRetry" class="hint">{{ t("常规请求失败，已通过不使用 HTTP/HTTPS 代理的重试获取更新信息。") }}</p>
           </div>

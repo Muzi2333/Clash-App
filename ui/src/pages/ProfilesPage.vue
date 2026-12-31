@@ -19,8 +19,40 @@ import type { LocalConfigCandidate, LocalDiscoveryResponse, LocalRuntime, Profil
 import { localDiscoveryHint, localImportHint } from '@/services/runtime'
 import { useCoreHealth } from '@/composables/useCoreHealth'
 
-type RemoteForm = { userAgent: string; name: string; url: string; intervalMinutes: number; autoUpdate: boolean; autoApply: boolean }
-const emptyForm = (): RemoteForm => ({ userAgent: '', name: '', url: '', intervalMinutes: 360, autoUpdate: true, autoApply: false })
+type RemoteForm = { userAgent: string; name: string; url: string; website: string; intervalMinutes: number; autoUpdate: boolean; autoApply: boolean }
+const emptyForm = (): RemoteForm => ({ userAgent: '', name: '', url: '', website: '', intervalMinutes: 360, autoUpdate: true, autoApply: false })
+// 订阅官网：添加时根据订阅 URL 自动识别域名作为默认值；用户手动填写/清空后不再覆盖。
+const websiteTouched = ref(false)
+const websiteAuto = ref(false)
+function guessWebsiteFromUrl(raw: string) {
+  const text = raw.trim()
+  if (!text) return ''
+  try {
+    const candidate = /^[a-zA-Z][\w+.-]*:\/\//.test(text) ? text : `https://${text}`
+    const url = new URL(candidate)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return ''
+    // 只取协议 + 主机（含非默认端口），去掉订阅路径与 token。
+    return `${url.protocol}//${url.host}`
+  } catch { return '' }
+}
+function normalizedWebsite(raw: string) {
+  const text = raw.trim()
+  if (!text) return ''
+  const candidate = /^[a-zA-Z][\w+.-]*:\/\//.test(text) ? text : `https://${text}`
+  try {
+    const url = new URL(candidate)
+    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return null
+    return candidate
+  } catch { return null }
+}
+function safeWebsiteUrl(item: ProfileItem) {
+  const value = String(item.website || item.profileWebPageUrl || '').trim()
+  if (!value) return ''
+  try {
+    const url = new URL(/^[a-zA-Z][\w+.-]*:\/\//.test(value) ? value : `https://${value}`)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : ''
+  } catch { return '' }
+}
 const defaultBusy = ref(false)
 const orderedItems = computed(() => [...items.value].sort((left, right) => Number(Boolean(right.default || right.managed)) - Number(Boolean(left.default || left.managed))))
 async function toggleDefaultSubscription(item: ProfileItem) {
@@ -93,8 +125,23 @@ function openRemote(item?: ProfileItem) {
   const savedUA = item?.customUserAgent || ''
   const isPreset = presetUserAgents.value.some(option => !option.disabled && option.value === savedUA)
   uaSelection.value = isPreset ? savedUA : (savedUA ? 'custom' : 'default')
-  Object.assign(form, item ? { userAgent: item.customUserAgent || '', name: item.name, url: item.url || '', intervalMinutes: item.intervalMinutes ?? 360, autoUpdate: Boolean(item.autoUpdate), autoApply: Boolean(item.autoApply) } : emptyForm())
+  // 编辑已有订阅时保留原官网（即使为空也不因 URL 触发覆盖）；添加时允许自动识别。
+  websiteTouched.value = Boolean(item)
+  websiteAuto.value = false
+  Object.assign(form, item ? { userAgent: item.customUserAgent || '', name: item.name, url: item.url || '', website: item.website || '', intervalMinutes: item.intervalMinutes ?? 360, autoUpdate: Boolean(item.autoUpdate), autoApply: Boolean(item.autoApply) } : emptyForm())
   modal.value = 'remote'
+}
+
+watch(() => form.url, url => {
+  if (modal.value !== 'remote' || websiteTouched.value) return
+  const guess = guessWebsiteFromUrl(url)
+  form.website = guess
+  websiteAuto.value = Boolean(guess)
+})
+
+function onWebsiteInput() {
+  websiteTouched.value = true
+  websiteAuto.value = false
 }
 function toggleEditMenu(item: ProfileItem) {
   openEditMenuId.value = openEditMenuId.value === item.id ? '' : item.id
@@ -167,11 +214,13 @@ async function saveRemote() {
   if (!form.name.trim()) return notify('请输入订阅名称', true)
   if (!form.url.trim()) return notify('请输入订阅 URL', true)
   if (!Number.isFinite(form.intervalMinutes) || form.intervalMinutes < 5) return notify('更新间隔不能小于 5 分钟', true)
+  const website = normalizedWebsite(form.website)
+  if (website === null) return notify('订阅官网必须是有效的 http/https 地址，留空则不显示官网入口', true)
   busyId.value = 'remote'
   try {
     const selectedUA = uaSelection.value === 'custom' ? form.userAgent.trim()
       : uaSelection.value === 'default' ? '' : uaSelection.value
-    const payload = { ...form, userAgent: selectedUA, name: form.name.trim(), url: form.url.trim() }
+    const payload = { ...form, userAgent: selectedUA, name: form.name.trim(), url: form.url.trim(), website }
     await api(editing.value ? `/api/profiles/${editing.value.id}` : '/api/profiles', jsonRequest(editing.value ? 'PATCH' : 'POST', payload))
     notify(editing.value ? '订阅设置已保存' : '订阅已添加'); modal.value = null; await loadProfiles()
   } catch (cause) { notify(errorMessage(cause), true) }
@@ -265,6 +314,7 @@ onBeforeUnmount(() => {
               <span v-if="item.default || item.managed" class="profile-default-badge">{{ t("默认") }}</span><div class="profile-name">{{ item.name }}</div><span v-if="item.current" class="profile-current-badge">{{ t("当前使用") }}</span><span v-if="item.enabled === false" class="profile-disabled-badge">{{ t("已停用") }}</span>
             </div>
             <div class="profile-meta">{{ t(item.type === 'remote' ? '远程订阅' : '本地配置') }} {{ t("· 更新：") }}{{ t(formatTime(item.updatedAt)) }}</div>
+            <a v-if="safeWebsiteUrl(item)" class="profile-website-link" :href="safeWebsiteUrl(item)" target="_blank" rel="noopener noreferrer" :title="t('订阅充值官网')">{{ t("订阅充值官网") }}<span aria-hidden="true">↗</span></a>
             <div v-if="downloadText(item)" class="download-info" :class="item.lastDownload?.method === 'failed' ? 'bad' : 'good'">{{ downloadText(item) }}</div>
           </div>
           <div class="profile-details">
@@ -341,6 +391,12 @@ onBeforeUnmount(() => {
       <input id="profile-remote-interval" v-model.number="form.intervalMinutes" type="number" min="5">
       <label for="profile-remote-url">{{ t("订阅 URL") }}</label>
       <input id="profile-remote-url" v-model="form.url" class="remote-wide" placeholder="https://...">
+      <label for="profile-remote-website">{{ t("订阅官网") }}<span class="remote-optional">{{ t("（可选）") }}</span></label>
+      <div class="remote-wide remote-website-field">
+        <input id="profile-remote-website" :value="form.website" :placeholder="t('例如：https://example.com')" inputmode="url" spellcheck="false" autocapitalize="none" @input="form.website = ($event.target as HTMLInputElement).value; onWebsiteInput()">
+        <p v-if="websiteAuto" class="profile-website-hint" role="status"><span aria-hidden="true">!</span>{{ t("已根据订阅地址自动识别，请确认官网地址") }}</p>
+        <p v-else class="remote-field-help">{{ t("填写后会在配置列表显示“订阅充值官网”入口；可留空或随时修改。") }}</p>
+      </div>
       <label for="profile-remote-ua-choice">User-Agent</label>
       <div class="remote-wide remote-ua-controls">
         <AppSelect id="profile-remote-ua-choice" v-model="uaSelection" label="User-Agent" single-line :options="userAgentOptions" />
