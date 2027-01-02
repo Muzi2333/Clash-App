@@ -2,6 +2,25 @@
 
 本项目的重要版本变化记录在此。公共程序版本由根目录 `VERSION` 统一管理；fnOS 包版本由 fnOS 仓库的 manifest 管理。
 
+## [Unreleased]
+
+### Android（开发中，未发布）
+
+- 新增 Android 壳（Kotlin + 系统 WebView + VpnService）：以 gomobile AAR 嵌入 Core 与进程内 Mihomo/helper，支持 `VpnService` fd 注入、`protect()` / 自排除防回环、gvisor 栈、前台服务通知与 `clash://` 深链；模拟器与小米 Android 17 真机已通基础链路（连接 → 订阅 → 代理 → 断开恢复）。
+- 修复 Android 配置应用与内核生命周期：配置应用后按 deferred-restart 重启 VPN 加载新配置；关闭 fd 模式下的 auto-redirect/auto-route；修复 `/api/config/effective` 在 Android 嵌入模式下无法定位启动配置（`status.go` 的 `h.kernel != nil` 分支 + `reconcileBootstrap`/`systemStatus` 嵌入式状态判定；需同步重建 `clash-core.aar` 才生效，2027-01-01 晚已重建并在 vivo V2245A 复验 `200 /data/user/0/com.muzixy.clash/files/etc/config.yaml (managed)`）。
+- 新增 SAF 配置文件导入桥接（`ACTION_OPEN_DOCUMENT`，最大 12 MiB）与订阅配置页导入入口；原生侧保留 pending result，前端每 250 ms 轮询兜底 WebView 事件丢失。已在 vivo V2245A（Android 15）真机复验：选文件回传、取消选择、超 12 MiB 拒绝与导入成功共 4 项通过。
+- 修复 Android 从系统文件选择器返回后导入弹窗被关闭、已选文件丢失：`MainActivity` 仅在 VPN 状态变化时派发 `clash-vpn-state-changed`（`lastPublishedVpnState` 去重）；`ProfilesPage`/`ProxiesPage` 暴露 `refreshPage`，刷新走数据重载而非 `refreshKey` 重建页面；导入成功后重置已选文件与名称。
+- 移动端 UI 主体与细项：统一 `< 768px` 断点、`viewport-fit=cover`/安全区 token、44px 触达与 16px 输入；底部 6 入口菜单栏（5 高频 +「更多」抽屉，顶栏「更多」移除）；`BaseModal` 移动端改为贴底抽屉，增加焦点输入滚动与 VisualViewport 键盘避让；连接全部、删除配置、重启 Core、清理不确定更新记录改为 App 内二次确认；Android 仪表盘隐藏独立 TUN 开关（VpnService 作为 TUN 生命周期入口）。此前 360×640 与 390×844 九页审计无页面级横向滚动、无输入缩放；随后排查出移动端根高度冲突导致 `.content` 无滚动范围，已在本地修复 `.main` 视口高度、触摸滚动与双行标题栏。新 APK 安装初次曾被 vivo 安装确认与「应用使用时间限制」页阻断；确认允许安装、启动后，最终 APK 已在真机完成基础复验：Dashboard / 代理 / 订阅内容滑动有效，配置/规则/连接/日志专用滚动容器尺寸正常，标题操作按钮未越过 360px 屏幕。另按 `标题栏.csv`：四个指定页面单行完整标题、五个页面两行；刷新固定右侧，策略组/规则集按钮统一 36px，Dashboard 标题到最终节点 10px；360/390px 真机几何和截图验收通过。
+- 调整 Android 原生「连接 VPN / 断开 VPN」按钮配色（仅样式，2027-01-02）：两种状态统一为与其他按钮一致的主题面板背景 `#232425`（1px 描边 `#383A3D`、12dp 圆角），状态色改用文字色——未连接「连接 VPN」绿色 `#43D17B`，已连接「断开 VPN」橙色 `#FFBF5B`；按下/悬停背景过渡 `#2F3033`，松开恢复。文案、点击逻辑与布局不变。此前的状态背景色方案（深绿 `#187D45`/琥珀 `#F5B942`）已废弃。
+- Dashboard 移动端标题栏最终定型（2027-01-02）：主行占满剩余宽度、标题组与节点摘要两侧各 10px、刷新操作槽固定 44px、节点摘要内容自适应；经用户确认后固化并备份样式快照「目前阶段最满意的样式-202701021230」。
+- 新增 Android 应用内更新链路（A-U2，2027-01-02）：新增 `ApkUpdateManager.kt`（https 下载 → 边下边算 SHA-256、优先与 `${url}.sha256` sidecar 比对 → `FileProvider` 拉起系统安装器）与 Bridge（`startApkUpdate` / `consumeApkUpdateState`）；前端新增 `useApkUpdate.ts` 与 `android-apk-update.ts`（事件 + 300ms 轮询兜底），`useAppUpdateFlow` 增加 Android 分支，设置页「立即更新」在 Android 直达 APK 通道；`AndroidManifest` 增加 `FileProvider`（`REQUEST_INSTALL_PACKAGES` 已有）。端到端安装待首个正式 Release 后验证。
+- 新增 Android 平台设置（A-U2）：设置页「平台设置」分组在 Android 显示电池优化白名单与通知权限状态（Kotlin `getPlatformStatus` 桥接读取真实状态），提供「前往设置」跳转；修复 Android 上 `icons` 资源 409（helper fnosOnly）导致整个分组报错的问题（Android 跳过 icons 资源加载）。
+- 新增本地崩溃日志脱敏（A-S1）：`CrashReporter.kt` 写入 `filesDir/crash/`（保留最近 5 份），统一脱敏 URL 查询串、Bearer/Basic 凭据与敏感键值；不做崩溃上报。
+- Release Catalog 支持 Android `.aab` 资产归类为 `android-arm64`（`classifyClashAppAsset`，与 `.apk` 同类），补单测；`go test ./...` 隔离运行通过（仅 1 例 Windows 临时目录文件锁偶发，单独重跑通过）。
+- `release.yml` 新增 Android 构建 job：checkout core.lock 对应 Clash-Core tag → gomobile bind AAR（`-androidapi=26 -javapkg=com.muzixy.clashcore`）→ UI 构建 → Gradle 打包；配置 `ANDROID_KEYSTORE_BASE64` 等 secrets 时产出签名 APK/AAB，否则 Debug APK 兜底；产物含 SHA256SUMS。CI 尚未实际运行验证。
+- 移动端九页基线截图已归档（vivo 360dp 视口，`.tmp/baseline-20270102-vivo/`）；关键配色对比度核算：VPN 按钮文字色 7.9:1 / 9.5:1（AA）、默认徽标文字 7.4:1（AA），徽标容器与面板底对比 1.13:1 仅装饰性边界。
+- Android 发布签名与 CI 修正（2027-01-02）：`build.gradle.kts` release 构建增加 `signingConfig`（读取 `clash.release.store.file/store.password/key.alias/key.password` 或 `CLASH_RELEASE_*` 属性，未配置时仍产出 unsigned）；`release.yml` 签名步骤改为 CI 运行时写入 `~/.gradle/gradle.properties` 并经属性注入（此前 `android.injected.*` 在 AGP 8.13 + 本工程下会使 release APK 停在 unsigned），同时加 `--no-daemon` 与 SDK `aapt2` 覆盖规避 Windows 下 AAPT2 daemon 启动失败。本地已用 release 密钥库产出并校验签名 APK（证书 DN `CN=Muzi, O=Muzi, C=CN`，SHA-1 `93ff94…`）。
+
 ## [1.7.4] - 2026-12-03
 
 - fnOS 应用内更新向应用中心提交已验证签名包的指纹。验证过期时可重新检查更新，已有任务继续查询进度。

@@ -21,6 +21,17 @@ describe('dashboard presentation data', () => {
     expect(isManualProxyGroup({ type: 'Selector', all: ['Automatic'], now: 'Automatic' })).toBe(true)
     for (const type of ['URLTest', 'Fallback', 'LoadBalance', 'Direct', '']) expect(isManualProxyGroup({ type, now: 'A' })).toBe(false)
   })
+  it('hides GLOBAL only for a subscribed startup config in rule mode', () => {
+    const data = {
+      hideGlobalInRule: true,
+      runtimeMode: 'rule' as const,
+      proxies: { GLOBAL: { type: 'Selector', all: ['DIRECT', 'A'] }, '节点选择': { type: 'Selector', all: ['A'] } },
+    }
+    expect(orderedProxyGroups(data).map(item => item.name)).toEqual(['节点选择'])
+    expect(orderedProxyGroups({ ...data, runtimeMode: 'global' }).map(item => item.name)).toContain('GLOBAL')
+    expect(orderedProxyGroups({ ...data, hideGlobalInRule: false }).map(item => item.name)).toContain('GLOBAL')
+  })
+
   it('keeps Mihomo group order before remaining groups', () => {
     const groups = orderedProxyGroups({
       groupOrder: ['节点选择'],

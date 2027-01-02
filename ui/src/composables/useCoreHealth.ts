@@ -6,25 +6,38 @@ const health = ref<CoreHealth | null>(null)
 const loading = ref(false)
 let pending: Promise<CoreHealth> | null = null
 
-export function refreshCoreHealth(): Promise<CoreHealth> {
-  if (pending) return pending.then(() => refreshCoreHealth())
-  pending = readCoreHealth().finally(() => { pending = null })
-  return pending
+export function refreshCoreHealth(force = false): Promise<CoreHealth> {
+  if (!force && pending) return pending
+  const request = readCoreHealth()
+  if (force) return request
+  const shared = request.finally(() => { if (pending === shared) pending = null })
+  pending = shared
+  return shared
 }
 
 async function readCoreHealth(): Promise<CoreHealth> {
   loading.value = true
   try {
+    // The embedded gateway may keep answering /api/status briefly after VPN stop.
+    // Bootstrap state is the authoritative lifecycle signal for embedded mode.
+    let system: SystemStatus | null = null
+    try { system = await api<SystemStatus>('/api/system/status') } catch { /* /api/status remains the fallback. */ }
+    if (system?.bootstrap?.mode === 'embedded' && system.bootstrap.state === 'stopped') {
+      health.value = { online: false, system, bootstrap: system.bootstrap, error: '' }
+      return health.value
+    }
     try {
       const status = await api<CoreHealth>('/api/status')
-      health.value = { ...status, online: true }
+      health.value = { ...status, online: true, ...(system ? { system, bootstrap: system.bootstrap } : {}) }
     } catch (error) {
-      const system = await api<SystemStatus>('/api/system/status')
+      if (!system) system = await api<SystemStatus>('/api/system/status')
       health.value = {
         online: false,
         system,
         bootstrap: system.bootstrap,
-        error: system.bootstrap?.error || errorMessage(error),
+        error: system.bootstrap?.mode === 'embedded' && system.bootstrap?.state === 'stopped'
+          ? ''
+          : system.bootstrap?.error || errorMessage(error),
       }
     }
     return health.value!
@@ -52,6 +65,7 @@ export function useCoreHealth() {
     }
     if (bootstrap?.state === 'error') return { className: 'offline', state: 'Core 启用失败', version: '点击仪表盘重试' }
     if (bootstrap?.state === 'download-required') return { className: 'offline', state: '需要下载 Core', version: '前往仪表盘下载' }
+    if (bootstrap?.mode === 'embedded' && bootstrap?.state === 'stopped') return { className: 'offline', state: 'VPN 未连接', version: 'VPN 未连接，请先启动 VPN' }
     if (bootstrap?.state === 'stopped') return { className: 'offline', state: 'Core 已停止', version: '可在设置中启动' }
     if (bootstrap?.state === 'external-stopped') return { className: 'offline', state: '外部 Core 未运行', version: '已检测到本机安装' }
     return { className: 'offline', state: '未连接', version: '检查设置' }

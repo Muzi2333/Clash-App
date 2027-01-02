@@ -28,6 +28,24 @@ android {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // 发布签名从 gradle 属性读取（CI 注入 -P 或 ~/.gradle/gradle.properties；不提交密钥）。
+            // 未配置时 release 构建产出 unsigned APK，仅用于本地验证。
+            val releaseStorePath = providers.gradleProperty("clash.release.store.file")
+                .orElse(providers.gradleProperty("CLASH_RELEASE_STORE_FILE")).orNull
+            if (!releaseStorePath.isNullOrBlank()) {
+                signingConfigs {
+                    create("release") {
+                        storeFile = file(releaseStorePath)
+                        storePassword = providers.gradleProperty("clash.release.store.password")
+                            .orElse(providers.gradleProperty("CLASH_RELEASE_STORE_PASSWORD")).orNull ?: ""
+                        keyAlias = providers.gradleProperty("clash.release.key.alias")
+                            .orElse(providers.gradleProperty("CLASH_RELEASE_KEY_ALIAS")).orNull ?: ""
+                        keyPassword = providers.gradleProperty("clash.release.key.password")
+                            .orElse(providers.gradleProperty("CLASH_RELEASE_KEY_PASSWORD")).orNull ?: ""
+                    }
+                }
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

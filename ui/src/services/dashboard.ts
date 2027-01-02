@@ -11,7 +11,7 @@ export function isManualProxyGroup(proxy: ProxyNode): boolean {
 }
 
 export function orderedProxyGroups(data: ProxiesResponse): DashboardProxyGroup[] {
-  const entries = Object.entries(data.proxies || {}).filter(([, proxy]) => Boolean(proxy.all?.length))
+  const entries = Object.entries(data.proxies || {}).filter(([name, proxy]) => Boolean(proxy.all?.length) && !(name === 'GLOBAL' && data.hideGlobalInRule && data.runtimeMode === 'rule'))
   const available = new Map(entries)
   const seen = new Set<string>()
   const ordered: DashboardProxyGroup[] = []

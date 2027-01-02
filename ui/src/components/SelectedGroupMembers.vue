@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Search } from 'lucide-vue-next'
 import { t } from '@/services/i18n'
 import SequenceFormDialog from './SequenceFormDialog.vue'
 
@@ -23,7 +24,7 @@ function removeAll() {
   <button v-if="modelValue.length" type="button" class="selected-member-count" aria-haspopup="dialog" :aria-label="`${title} (${modelValue.length})`" @click="open = true">{{ t(provider ? '管理集合（{arg0}）' : '管理成员（{arg0}）', { arg0: modelValue.length }) }}<span aria-hidden="true">›</span></button>
   <SequenceFormDialog :open="open" :title="title" :subtitle="t('已引入 {arg0} 项', { arg0: modelValue.length })" inline-subtitle hide-footer @close="open = false">
     <div class="selected-member-toolbar">
-      <input v-model="search" class="selected-member-search" :aria-label="t('搜索已引入的成员或集合')" :placeholder="t('搜索已引入的成员或集合')" />
+      <label class="selected-member-search app-search"><Search :size="15" aria-hidden="true" /><input v-model="search" :aria-label="t('搜索已引入的成员或集合')" :placeholder="t('搜索已引入的成员或集合')" /></label>
       <button type="button" class="rule-text-action rule-delete-action selected-member-clear" :disabled="disabled || !modelValue.length" :title="t(provider ? '移除全部已引入的集合' : '移除全部已引入的代理成员')" @click="removeAll">{{ t('全部移除') }}</button>
     </div>
     <ol v-if="filtered.length" class="selected-member-list" role="list">
@@ -38,7 +39,7 @@ function removeAll() {
 .selected-member-count:hover{background:color-mix(in srgb,var(--accent) 15%,var(--panel))}
 .selected-member-count:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .selected-member-toolbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;background:var(--panel);margin-bottom:10px}
-.selected-member-search{flex:1;min-width:0;font-size:12px}
+.selected-member-search{flex:1 1 auto;min-width:0;width:auto}.selected-member-search>input{width:0;min-width:0}
 .selected-member-clear{flex:none;white-space:nowrap}
 .selected-member-list{padding:0;margin:0;list-style:none;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .selected-member-list li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;font-size:12px}

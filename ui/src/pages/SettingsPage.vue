@@ -9,6 +9,7 @@ import { t } from '@/services/i18n'
 import { createSettingsLoader, settingsResources } from '@/services/settings-loading'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import BaseModal from '@/components/BaseModal.vue'
 import ChangelogModal from '@/components/ChangelogModal.vue'
 import PortConflictHelp from '@/components/PortConflictHelp.vue'
 import AsyncState from '@/components/AsyncState.vue'
@@ -27,6 +28,8 @@ import { useAutosave } from '@/composables/useAutosave'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
 import { useReleaseCatalog, compareVersions, type ReleaseResource } from '@/composables/useReleaseCatalog'
 import { useWindowsUpdate } from '@/composables/useWindowsUpdate'
+import { useApkUpdate } from '@/composables/useApkUpdate'
+import { androidPlatformSupported, openAndroidBatteryOptimizationSettings, openAndroidNotificationSettings, readAndroidPlatformStatus, type AndroidPlatformStatus } from '@/services/android-platform'
 import { useAppUpdateFlow } from '@/composables/useAppUpdateFlow'
 import { invokeWindowsUpdater } from '@/services/windows-updater'
 import { openExternalUrl } from '@/services/external-links'
@@ -97,6 +100,9 @@ function navigateDnsTab(event: KeyboardEvent, index: number) {
 }
 const selectedCoreMode = ref<Exclude<CoreMode, 'auto'>>('managed')
 const coreModeError = ref('')
+const restartCoreConfirmOpen = ref(false)
+const clearAppInstallConfirmOpen = ref(false)
+const restartCoreMessage = '确定要重启 Mihomo Core 吗？重启期间代理连接会短暂中断。'
 const networkOffline = ref(false)
 const controllerHost = ref<string>()
 const externalSecret = ref('')
@@ -198,8 +204,25 @@ const netSave = useAutosave<NetworkSettingsResponse>('/api/network/settings', { 
 const { available: appUpdateAvailable, info: appUpdate, applyResult: applyAppUpdateResult, check: checkAppUpdateNotice, setEnabled: setAppUpdateNoticeEnabled } = useAppUpdateNotice()
 const { items: releaseItems, currentItem: releaseCurrentItem, currentVersion: releaseCurrentVersion, refreshing: releaseRefreshing, error: releaseError, fetchedAt: releaseFetchedAt, stale: releaseStale, initialize: initializeReleaseCatalog, refresh: refreshReleaseCatalog } = useReleaseCatalog()
 const nativeAppUpdater = computed(() => runtime.value.platform === 'windows')
-// 更新检查缓存、下载进度轮询与弹窗状态统一放在组合式函数中，启动弹窗与设置页共用。
+// A-U2：Android 走应用内 APK 更新通道（Kotlin 下载 + SHA-256 校验 + FileProvider 安装）。
+const apkUpdater = computed(() => runtime.value.platform === 'android')
 const { installing: installingNativeUpdate, check: nativeCheckUpdate } = useWindowsUpdate()
+const { installing: installingApkUpdate } = useApkUpdate()
+// A-U2：Android 平台设置（电池优化白名单、通知权限）状态由 Kotlin 桥接提供。
+const androidPlatform = ref<AndroidPlatformStatus | null>(null)
+const androidPlatformReady = computed(() => runtime.value.platform === 'android' && androidPlatformSupported())
+function refreshAndroidPlatformStatus() {
+  if (!androidPlatformReady.value) return
+  androidPlatform.value = readAndroidPlatformStatus()
+}
+function openAndroidBatterySettingsWithStatus() {
+  openAndroidBatteryOptimizationSettings()
+  window.setTimeout(refreshAndroidPlatformStatus, 1200)
+}
+function openAndroidNotificationSettingsWithStatus() {
+  openAndroidNotificationSettings()
+  window.setTimeout(refreshAndroidPlatformStatus, 1200)
+}
 const { openUpdateModal, applyWindowsUpdateResult } = useAppUpdateFlow()
 const appUpdateCheckSeconds = ref(0)
 let appUpdateCheckTimer: number | undefined
@@ -567,7 +590,8 @@ const resources = createSettingsLoader({
     geo.value = value; Object.assign(geoForm, { autoUpdate: value.settings?.autoUpdate === true, updateInterval: Number(value.settings?.updateInterval || 24) })
   },
 })
-const requiredResources = computed(() => settingsResources(open.value, coreTab.value).filter(key => key !== 'icons' || runtime.value.capabilities.appIcons))
+// icons 接口（fnOS 应用中心图标切换）在 Android 上由 helper 返回 409（fnosOnly），跳过加载避免整个分组报错。
+const requiredResources = computed(() => settingsResources(open.value, coreTab.value).filter(key => (key !== 'icons' || (runtime.value.capabilities.appIcons && runtime.value.platform !== 'android'))))
 const loading = computed(() => requiredResources.value.some(key => resources.state[key].pending || !resources.state[key].ready && !resources.state[key].error))
 const error = computed(() => requiredResources.value.map(key => resources.state[key].error).filter(Boolean).join('；'))
 async function load(force = true) { await resources.load(requiredResources.value, force) }
@@ -686,8 +710,14 @@ async function checkAppUpdate() {
   }
 }
 async function clearAppInstallFailure() {
-  const confirmed = appInstall.value.outcomeUnknown === true
-  if (confirmed && !confirm(t('请先在飞牛应用中心确认没有正在进行的升级任务。确认后清除上次更新记录？'))) return
+  if (appInstall.value.outcomeUnknown === true) {
+    clearAppInstallConfirmOpen.value = true
+    return
+  }
+  await confirmClearAppInstallFailure(false)
+}
+async function confirmClearAppInstallFailure(confirmed: boolean) {
+  clearAppInstallConfirmOpen.value = false
   try {
     await clearFailure(confirmed)
     if (appInstall.value.stage === 'idle') await checkAppUpdate()
@@ -762,7 +792,11 @@ async function setCoreRunning(running: boolean) {
 
 async function restartCore() {
   if (system.value.mode !== 'managed' || system.value.canRestartService !== true) return
-  if (!confirm(t('确定要重启 Mihomo Core 吗？重启期间代理连接会短暂中断。'))) return
+  restartCoreConfirmOpen.value = true
+}
+async function confirmRestartCore() {
+  if (system.value.mode !== 'managed' || system.value.canRestartService !== true) return
+  restartCoreConfirmOpen.value = false
   coreModeError.value = ''
   busy.value = 'core-restart'
   try {
@@ -839,6 +873,7 @@ async function initialize() {
     if (nativeAppUpdater.value) void catalogReady.then(() => prefetchNativeAppUpdate())
   }
   if (open.value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
+  if (open.value === 'behavior') refreshAndroidPlatformStatus()
 }
 async function refreshPage() {
   await load()
@@ -855,6 +890,7 @@ watch(open, value => {
     if (nativeAppUpdater.value) void catalogReady.then(() => prefetchNativeAppUpdate())
   }
   if (value === 'behavior' && runtime.value.platform === 'windows') void loadAutostart()
+  if (value === 'behavior') refreshAndroidPlatformStatus()
 })
 watch(releaseFetchedAt, () => {
   if (open.value === 'update') prefetchNativeAppUpdate()
@@ -863,6 +899,7 @@ function refreshPlatformOnFocus() {
   if (open.value !== 'behavior') return
   void loadLogDisplayLimit().catch(() => {})
   if (runtime.value.platform === 'windows') void loadAutostart()
+  refreshAndroidPlatformStatus()
 }
 onMounted(() => {
   void initialize()
@@ -1075,12 +1112,26 @@ onBeforeUnmount(() => {
       <SettingToggle data-setting="setting-platform-autostart" :model-value="autostartEnabled" :title="t('随 Windows 启动')" :description="t('登录 Windows 后自动启动本应用，与托盘“开机自启”同步')" :disabled="autostartBusy || autostartLoading" @update:model-value="toggleAutostart" />
       <p v-if="autostartError" class="error" role="alert">{{ autostartError }}</p>
     </div>
+    <div v-if="androidPlatformReady" class="platform-autostart-settings android-platform-settings">
+      <div class="section-head"><h2>{{ t('Android 平台设置') }}</h2></div>
+      <div class="android-platform-row">
+        <div class="android-platform-copy"><strong>{{ t('电池优化白名单') }}</strong><small>{{ t('加入白名单可降低后台被系统回收、VPN 断开的概率') }}</small></div>
+        <span class="android-platform-state" :class="{ ok: androidPlatform?.batteryExempt, warn: !androidPlatform?.batteryExempt }">{{ t(androidPlatform?.batteryExempt ? '已加入白名单' : '未加入') }}</span>
+        <button v-if="!androidPlatform?.batteryExempt" class="ghost" @click="openAndroidBatterySettingsWithStatus">{{ t('前往设置') }}</button>
+      </div>
+      <div class="android-platform-row">
+        <div class="android-platform-copy"><strong>{{ t('通知权限') }}</strong><small>{{ t('前台服务通知用于显示 VPN 连接状态，建议保持开启') }}</small></div>
+        <span class="android-platform-state" :class="{ ok: androidPlatform?.notificationsGranted, warn: !androidPlatform?.notificationsGranted }">{{ t(androidPlatform?.notificationsGranted ? '已授权' : '未授权') }}</span>
+        <button v-if="!androidPlatform?.notificationsGranted" class="ghost" @click="openAndroidNotificationSettingsWithStatus">{{ t('前往设置') }}</button>
+      </div>
+      <p class="hint">{{ t('配置导入使用系统文件选择器（SAF）；订阅配置页提供入口。') }}</p>
+    </div>
     <div class="log-display-settings"><div class="section-head"><h2>{{ t('日志显示') }}</h2></div>
               <div class="log-display-row"><label for="log-display-limit">{{ t('显示行数') }}</label><AppSelect id="log-display-limit" :disabled="logDisplayLoading || logDisplaySaving || !logDisplayReady" :model-value="logDisplayLimit" :options="logLineOptions.map(value => ({ value, label: value + ' ' + t('行') }))" @update:model-value="saveLogDisplayLimit" /></div>
               <p v-if="logDisplaySaving" class="hint" role="status">{{ t('保存中…') }}</p>
               <p v-if="logDisplayError" class="error" role="alert">{{ logDisplayError }}</p>
             </div>
-<div v-if="runtime.capabilities.appIcons" class="app-icon-settings"><div class="section-head"><div><h2>{{ t("软件图标") }}</h2></div></div><div v-if="icons.error" class="local-warning">{{ t("读取图标设置失败：") }}{{ t(icons.error) }}</div><div class="app-icon-picker"><button v-for="icon in icons.options || []" :key="icon.id" type="button" class="app-icon-choice" :class="{ active: icon.id === selectedIcon }" :disabled="icons.ok === false || Boolean(busy)" :title="t(icon.name || icon.id)" @click="chooseIcon(icon.id)"><img :src="icon.preview || `${APP_PREFIX}/icons/${icon.id}_256.png`" alt=""><span class="app-icon-choice-state">{{ icon.id === selectedIcon ? '✓' : '' }}</span></button></div></div>
+<div v-if="runtime.capabilities.appIcons && runtime.platform !== 'android'" class="app-icon-settings"><div class="section-head"><div><h2>{{ t("软件图标") }}</h2></div></div><div v-if="icons.error" class="local-warning">{{ t("读取图标设置失败：") }}{{ t(icons.error) }}</div><div class="app-icon-picker"><button v-for="icon in icons.options || []" :key="icon.id" type="button" class="app-icon-choice" :class="{ active: icon.id === selectedIcon }" :disabled="icons.ok === false || Boolean(busy)" :title="t(icon.name || icon.id)" @click="chooseIcon(icon.id)"><img :src="icon.preview || `${APP_PREFIX}/icons/${icon.id}_256.png`" alt=""><span class="app-icon-choice-state">{{ icon.id === selectedIcon ? '✓' : '' }}</span></button></div></div>
           </div>
 
           <div v-else-if="category.key === 'bypass'" class="settings-accordion-panel">
@@ -1125,8 +1176,8 @@ onBeforeUnmount(() => {
                   </div>
                   <div class="update-row-actions">
                     <template v-if="resource.current">
-                      <button v-if="currentResourceHasUpdate && (nativeAppUpdater || (appInstallSupported !== false && !appInstall.outcomeUnknown))" :disabled="nativeAppUpdater ? installingNativeUpdate || busy === 'app-update' : appInstallActive || clearingAppInstall || busy === 'app-update' || appInstallSupported !== true" @click="installAppUpdate">{{ t(nativeAppUpdater && installingNativeUpdate ? '更新中…' : appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
-                      <button v-else-if="currentResourceHasUpdate && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
+                      <button v-if="currentResourceHasUpdate && (nativeAppUpdater || apkUpdater || (appInstallSupported !== false && !appInstall.outcomeUnknown))" :disabled="busy === 'app-update' || (nativeAppUpdater && installingNativeUpdate) || (apkUpdater && installingApkUpdate) || (!nativeAppUpdater && !apkUpdater && (appInstallActive || clearingAppInstall || appInstallSupported !== true))" @click="installAppUpdate">{{ t(installingApkUpdate ? '更新中…' : nativeAppUpdater && installingNativeUpdate ? '更新中…' : appInstallActive ? '更新中…' : appInstall.stage === 'error' && appInstall.targetVersion?.replace(/^v/, '') === latestAppVersion ? '重试更新' : '立即更新') }}</button>
+                      <button v-else-if="currentResourceHasUpdate && !apkUpdater && appInstallSupported === false" @click="openAppUpdate">{{ t("下载更新") }}</button>
                       <button class="ghost" :disabled="busy === 'app-update' || appInstallActive || clearingAppInstall" @click="checkAppUpdate">{{ t(busy === 'app-update' ? '检查中…' : '检查更新') }}</button>
                     </template>
                     <a v-if="resource.githubUrl" class="app-update-github" :href="resource.githubUrl" target="_blank" rel="noopener noreferrer" :aria-label="t('打开 GitHub 仓库')" :title="t('GitHub 仓库')" @click.prevent="openExternalUrl(resource.githubUrl)">
@@ -1165,11 +1216,36 @@ onBeforeUnmount(() => {
       </div>
     </div>
   <ChangelogModal :open="changelogOpen" :latest="changelogTarget" @close="changelogOpen = false" />
+  <BaseModal :open="restartCoreConfirmOpen" :title="t('确认重启 Core')" card-class="confirm-action-modal" @close="restartCoreConfirmOpen = false">
+    <p class="hint">{{ t(restartCoreMessage) }}</p>
+    <div class="actions confirm-action-buttons">
+      <button class="ghost" @click="restartCoreConfirmOpen = false">{{ t('取消') }}</button>
+      <button class="danger" @click="confirmRestartCore">{{ t('重启 Core') }}</button>
+    </div>
+  </BaseModal>
+  <BaseModal :open="clearAppInstallConfirmOpen" :title="t('确认清除更新记录')" card-class="confirm-action-modal" @close="clearAppInstallConfirmOpen = false">
+    <p class="hint">{{ t('请先在飞牛应用中心确认没有正在进行的升级任务。确认后清除上次更新记录？') }}</p>
+    <div class="actions confirm-action-buttons">
+      <button class="ghost" @click="clearAppInstallConfirmOpen = false">{{ t('取消') }}</button>
+      <button class="danger" @click="confirmClearAppInstallFailure(true)">{{ t('确认清除') }}</button>
+    </div>
+  </BaseModal>
 </template>
 
 <style scoped>
 .install-recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .platform-autostart-settings { margin: 0 0 24px; }
+/* A-U2：Android 平台设置（电池优化 / 通知权限）。 */
+.android-platform-settings .section-head { margin-bottom: 10px; }
+.android-platform-settings .section-head h2 { font-size: 14px; }
+.android-platform-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.android-platform-row:first-of-type { border-top: 0; }
+.android-platform-copy { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.android-platform-copy strong { color: var(--text); font-size: 13px; font-weight: 600; }
+.android-platform-copy small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.android-platform-state { flex: none; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; font-weight: 600; }
+.android-platform-state.ok { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
+.android-platform-state.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
 .log-display-settings { margin: 0 0 24px; }
 .log-display-settings .section-head { margin-bottom: 10px; }
 .log-display-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 360px; }
@@ -1271,7 +1347,7 @@ onBeforeUnmount(() => {
 #core-panel-connection > .core-connection-section { border-top: 0; }
 #core-panel-geo { border-top: 0; }
 #core-panel-geo .geo-update-summary { cursor: default; }
-@media (max-width: 680px) { .core-tabs { padding: 8px 10px; } .core-tabs button { flex: 1; padding: 7px 6px; white-space: nowrap; } }
+@media (max-width: 768px) { .core-tabs { padding: 8px 10px; } .core-tabs button { flex: 1; padding: 7px 6px; white-space: nowrap; } }
 
 .core-connection-section .section-head { margin-bottom: 12px; }
 .core-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1.5; }
@@ -1305,7 +1381,7 @@ onBeforeUnmount(() => {
 .core-healthcheck-fields > .field > label { white-space: nowrap; }
 .core-healthcheck-fields > .field > span { grid-column: 2; }
 .core-connection-section .hint, .core-mode-section .hint { margin: 10px 0 0; }
-@media (max-width: 680px) {
+@media (max-width: 768px) {
   .core-connection-summary, .core-healthcheck-fields { grid-template-columns: minmax(0, 1fr); }
 }
 

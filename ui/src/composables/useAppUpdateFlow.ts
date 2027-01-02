@@ -6,6 +6,7 @@ import type { AppUpdateInfo, ManagerSettings } from '@/types/api'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
 import { useAppInstall } from '@/composables/useAppInstall'
 import { useWindowsUpdate } from '@/composables/useWindowsUpdate'
+import { useApkUpdate } from '@/composables/useApkUpdate'
 import { openExternalUrl } from '@/services/external-links'
 
 // 全局单例：启动检查与设置页“立即更新”共用同一个弹窗与安装状态。
@@ -18,20 +19,28 @@ const windowsInfo = ref<AppUpdateInfo>({})
 export function useAppUpdateFlow() {
   const notice = useAppUpdateNotice()
   const windowsUpdate = useWindowsUpdate()
+  const apkUpdate = useApkUpdate()
   const appInstall = useAppInstall()
 
   const isWindows = computed(() => runtime.value.platform === 'windows')
+  const isAndroid = computed(() => runtime.value.platform === 'android')
   const info = computed<AppUpdateInfo>(() => isWindows.value ? windowsInfo.value : notice.info.value)
   const latestVersion = computed(() => String(info.value.latest?.tag || info.value.latest?.name || '').replace(/^v/i, ''))
   const currentVersion = computed(() => String(info.value.currentVersion || runtime.value.version || '').replace(/^v/i, ''))
-  const installing = computed(() => (isWindows.value ? windowsUpdate.installing.value : appInstall.active.value))
+  const installing = computed(() => {
+    if (isWindows.value) return windowsUpdate.installing.value
+    if (isAndroid.value) return apkUpdate.installing.value
+    return appInstall.active.value
+  })
   const percent = computed(() => {
     if (isWindows.value) return windowsUpdate.percent.value
+    if (isAndroid.value) return apkUpdate.percent.value
     const value = appInstall.status.value.progress
     return typeof value === 'number' ? value : -1
   })
   const stageLabel = computed(() => {
     if (isWindows.value) return windowsUpdate.stageLabel.value
+    if (isAndroid.value) return apkUpdate.stageLabel.value
     const stage = appInstall.status.value.stage
     return ({
       queued: '正在准备更新…',
@@ -48,11 +57,13 @@ export function useAppUpdateFlow() {
       const total = windowsUpdate.progress.value.total
       return total ? `${formatBytes(windowsUpdate.progress.value.downloaded || 0)} / ${formatBytes(total)}` : ''
     }
+    if (isAndroid.value) return apkUpdate.detail.value
     const status = appInstall.status.value
     return status.total ? `${formatBytes(status.downloaded || 0)} / ${formatBytes(status.total)}` : ''
   })
   const errorText = computed(() => {
     if (actionError.value) return actionError.value
+    if (isAndroid.value && apkUpdate.errorText.value) return apkUpdate.errorText.value
     if (!isWindows.value && appInstall.status.value.stage === 'error') return appInstall.status.value.error || appInstall.reason.value || '更新失败'
     return ''
   })
@@ -83,6 +94,15 @@ export function useAppUpdateFlow() {
     if (isWindows.value) {
       try {
         await windowsUpdate.install()
+      } catch (cause) {
+        actionError.value = errorMessage(cause)
+      }
+      return
+    }
+    // Android：走 APK 应用内更新链路（Kotlin 下载 + SHA-256 校验 + FileProvider 安装）。
+    if (isAndroid.value) {
+      try {
+        await apkUpdate.install(info.value.latest?.asset?.url)
       } catch (cause) {
         actionError.value = errorMessage(cause)
       }
@@ -134,6 +154,6 @@ export function useAppUpdateFlow() {
 
   return {
     open: modalOpen, info, latestVersion, currentVersion, installing, percent, stageLabel, detail,
-    errorText, isWindows, applyWindowsUpdateResult, openUpdateModal, closeUpdateModal, confirmUpdate, checkOnStartup,
+    errorText, isWindows, isAndroid, applyWindowsUpdateResult, openUpdateModal, closeUpdateModal, confirmUpdate, checkOnStartup,
   }
 }

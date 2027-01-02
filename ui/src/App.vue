@@ -19,6 +19,7 @@ import SettingsPage from '@/pages/SettingsPage.vue'
 import BypassPage from '@/pages/BypassPage.vue'
 import { useBypassPagePreference } from '@/composables/useBypassPagePreference'
 import { useCoreHealth } from '@/composables/useCoreHealth'
+import { onAndroidVpnStateChanged } from '@/services/android-vpn'
 import { useAppUpdateNotice } from '@/composables/useAppUpdateNotice'
 import { useAppUpdateFlow } from '@/composables/useAppUpdateFlow'
 import { useFnosTheme } from '@/composables/useFnosTheme'
@@ -45,6 +46,15 @@ const pages: Array<{ name: PageName; label: string; component: Component }> = [
 const { enabled: bypassPageEnabled, ready: bypassPreferenceReady, initialize: initializeBypassPreference } = useBypassPagePreference()
 const bypassPreferenceError = ref('')
 const visiblePages = computed(() => pages.filter(page => page.name !== 'bypass' || (bypassPreferenceReady.value && bypassPageEnabled.value)))
+const mobileTabNames: PageName[] = ['dashboard', 'proxies', 'profiles', 'connections', 'settings']
+const mobileTabPages = computed(() => mobileTabNames
+  .map(name => visiblePages.value.find(page => page.name === name))
+  .filter((page): page is (typeof pages)[number] => Boolean(page)))
+const mobileMorePages = computed(() => visiblePages.value.filter(page => !mobileTabNames.includes(page.name)))
+const moreOpen = ref(false)
+function onMoreKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') moreOpen.value = false
+}
 const readPage = (): PageName => {
   const value = location.hash.slice(1).split('?')[0] as PageName
   if (value === 'bypass' && bypassPreferenceReady.value && !bypassPageEnabled.value) {
@@ -54,9 +64,12 @@ const readPage = (): PageName => {
   return pages.some(item => item.name === value) ? value : 'dashboard'
 }
 const current = ref<PageName>(readPage())
+const inMorePages = computed(() => mobileMorePages.value.some(page => page.name === current.value))
+watch(current, () => { moreOpen.value = false })
 const refreshKey = ref(0)
 const activePageRef = ref<{ refreshPage?: () => void | Promise<void> } | null>(null)
 const pageRefreshing = ref(false)
+let refreshAgain = false
 const contentRef = ref<HTMLElement | null>(null)
 const pageTitleRef = ref<HTMLElement | null>(null)
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -76,12 +89,15 @@ watch(current, () => {
 }, { flush: 'post' })
 const activePage = computed(() => pages.find(item => item.name === current.value) || pages[0]!)
 watch([activePage, appDisplayName], () => setDocumentTitle(t(activePage.value.label)), { immediate: true })
-const { footer, refresh } = useCoreHealth()
+const { footer, health, refresh } = useCoreHealth()
+const hideEmbeddedStoppedPreflight = computed(() => runtime.value.platform === 'android' && health.value?.bootstrap?.mode === 'embedded' && health.value.bootstrap.state === 'stopped')
 const { available: appUpdateAvailable } = useAppUpdateNotice()
 const { checkOnStartup: checkAppUpdateOnStartup } = useAppUpdateFlow()
 useFnosTheme()
 let timer = 0
 let stopDeepLink: (() => void) | undefined
+let stopVpnStateListener: (() => void) | undefined
+let vpnRefreshTimer = 0
 const appUpdateController = new AbortController()
 const scrollTimers = new Map<HTMLElement, number>()
 
@@ -112,6 +128,7 @@ async function loadBypassPreference() {
 function navigate(page: PageName, event: MouseEvent) {
   event.preventDefault()
   if (page === 'bypass' && (!bypassPreferenceReady.value || !bypassPageEnabled.value)) return
+  moreOpen.value = false
   if (page === current.value) return
   history.replaceState(history.state, '', `#${page}`)
   current.value = page
@@ -130,15 +147,21 @@ function blockBrowserMouseNavigation(event: MouseEvent) {
 }
 
 async function refreshActivePage() {
-  if (pageRefreshing.value) return
+  if (pageRefreshing.value) {
+    refreshAgain = true
+    return
+  }
   pageRefreshing.value = true
   try {
-    if (current.value === 'bypass' && !bypassPreferenceReady.value) { await loadBypassPreference(); return }
-    if (activePageRef.value?.refreshPage) {
-      await activePageRef.value.refreshPage()
-      return
-    }
-    refreshKey.value += 1
+    do {
+      refreshAgain = false
+      if (current.value === 'bypass' && !bypassPreferenceReady.value) { await loadBypassPreference(); continue }
+      if (activePageRef.value?.refreshPage) {
+        await activePageRef.value.refreshPage()
+        continue
+      }
+      refreshKey.value += 1
+    } while (refreshAgain)
   } finally {
     pageRefreshing.value = false
   }
@@ -178,6 +201,21 @@ onMounted(() => {
   window.addEventListener('auxclick', blockBrowserMouseNavigation, true)
   document.addEventListener('scroll', markScrollActivity, true)
   refresh().catch(() => undefined)
+  if (runtime.value.platform === 'android') {
+    stopVpnStateListener = onAndroidVpnStateChanged(() => {
+      window.clearTimeout(vpnRefreshTimer)
+      vpnRefreshTimer = window.setTimeout(() => {
+        if (current.value === 'dashboard') {
+          // Recreate Dashboard after the native kernel transition. This discards any
+          // in-flight online snapshot so the new health response decides the view.
+          refreshKey.value += 1
+        } else {
+          void refreshActivePage()
+          refresh().catch(() => undefined)
+        }
+      }, 500)
+    })
+  }
   void loadBypassPreference()
   void checkAppUpdateSilently()
   // Windows 桌面壳 clash:// 深链：切到订阅配置页并弹出待确认的订阅表单。
@@ -203,6 +241,8 @@ onBeforeUnmount(() => {
   })
   scrollTimers.clear()
   window.clearInterval(timer)
+  window.clearTimeout(vpnRefreshTimer)
+  stopVpnStateListener?.()
   stopDeepLink?.()
   appUpdateController.abort()
 })
@@ -222,23 +262,47 @@ onBeforeUnmount(() => {
     </div>
   </aside>
   <main class="main" :class="{ 'settings-page': current === 'settings' }">
-    <header class="topbar">
-      <div class="topbar-title"><h1 ref="pageTitleRef" tabindex="-1">{{ t(activePage.label) }}</h1><div id="page-title-meta" class="page-title-meta" /></div>
-      <div class="top-actions">
+    <header class="topbar" :class="`topbar-page-${current}`">
+      <div class="topbar-main-row">
+        <div class="topbar-title"><h1 ref="pageTitleRef" tabindex="-1">{{ t(activePage.label) }}</h1><div id="page-title-meta" class="page-title-meta" :class="{ 'has-dashboard-final-node': current === 'dashboard' }" /></div>
+        <div id="page-search" class="page-search" />
         <LanguageSelect v-if="current === 'settings'" />
-        <button v-if="showsLogout" class="ghost" @click="logout">{{ t("退出登录") }}</button>
+        <button v-if="showsLogout" class="ghost topbar-logout" @click="logout">{{ t("退出登录") }}</button>
+      </div>
+      <div class="top-actions">
+        <div id="page-actions-lead" class="page-actions-lead" />
         <div id="page-actions" class="page-actions" />
         <button class="ghost page-refresh" :disabled="pageRefreshing" :aria-busy="pageRefreshing" @click="refreshActivePage"><RefreshCw :size="14" :stroke-width="1.8" aria-hidden="true" /><span>{{ t(pageRefreshing ? '刷新中…' : '刷新') }}</span></button>
       </div>
     </header>
     <div id="page-navigation" class="page-navigation" />
-    <PreflightBanner :refresh-token="refreshKey" @updated="refresh().catch(() => undefined)" />
+    <PreflightBanner v-if="!hideEmbeddedStoppedPreflight" :refresh-token="refreshKey" @updated="refresh().catch(() => undefined)" />
     <section ref="contentRef" class="content" :class="{ 'dashboard-content': current === 'dashboard', 'config-content': current === 'config', 'connections-content': current === 'connections', 'logs-content': current === 'logs', 'rules-content': current === 'rules' }" @scroll.passive="markScrollActivity">
       <component v-if="current !== 'bypass' || (bypassPreferenceReady && bypassPageEnabled)" :is="activePage.component" :key="`${current}-${refreshKey}`" ref="activePageRef" />
       <p v-else role="status">{{ t(bypassPreferenceError || '正在读取旁路由显示设置…') }}</p>
     </section>
     <div id="page-footer" class="page-footer" />
   </main>
+  <div v-if="moreOpen" class="mobile-more-backdrop" @click="moreOpen = false" />
+  <div v-if="moreOpen" class="mobile-more-sheet" role="dialog" :aria-label="t('更多')" @keydown="onMoreKeydown">
+    <div class="mobile-more-head">
+      <strong>{{ t('更多') }}</strong>
+      <button class="ghost" @click="moreOpen = false">{{ t('关闭') }}</button>
+    </div>
+    <div class="mobile-more-list">
+      <a v-for="page in mobileMorePages" :key="page.name" :href="`#${page.name}`" class="mobile-more-item" :class="{ active: current === page.name }" :aria-current="current === page.name ? 'page' : undefined" @click="navigate(page.name, $event)">
+        <span class="nav-icon" aria-hidden="true"><NavIcon :name="page.name" /></span><span>{{ t(page.label) }}</span>
+      </a>
+    </div>
+  </div>
+  <nav class="mobile-tabbar" :aria-label="t('主导航')">
+    <a v-for="page in mobileTabPages" :key="page.name" :href="`#${page.name}`" class="mobile-tab" :class="{ active: !moreOpen && !inMorePages && current === page.name }" :aria-current="current === page.name ? 'page' : undefined" @click="navigate(page.name, $event)">
+      <span class="nav-icon" aria-hidden="true"><NavIcon :name="page.name" /></span><span class="mobile-tab-label">{{ t(page.label) }}</span>
+    </a>
+    <button v-if="mobileMorePages.length" class="mobile-tab mobile-more-tab" :class="{ active: moreOpen || inMorePages }" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
+      <span class="nav-icon" aria-hidden="true"><NavIcon name="more" /></span><span class="mobile-tab-label">{{ t('更多') }}</span>
+    </button>
+  </nav>
   <UpdateModal />
   <ToastHost />
 </template>

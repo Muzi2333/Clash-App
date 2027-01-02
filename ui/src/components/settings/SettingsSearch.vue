@@ -53,13 +53,15 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 </template>
 
 <style scoped>
-.settings-search { position: relative; width: clamp(170px, 24vw, 320px); max-width: 100%; }
-.settings-search-control { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--control-bg); color: var(--muted); }
-.settings-search-control:focus-within { border-color: var(--accent); box-shadow: none; }
-.settings-search-control > svg { flex: none; }
-.settings-search-control input { flex: 1; min-width: 0; width: 100%; min-height: 0; height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; outline: none; box-shadow: none; }
-.settings-search-control input:focus, .settings-search-control input:focus-visible { outline: none; box-shadow: none; }
-.settings-search-control .settings-search-clear { display: grid; place-items: center; width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.settings-search { position: relative; width: 100%; min-width: 0; max-width: none; }
+.settings-search-control { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; height: 34px; min-height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--control-bg); color: var(--muted); transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, background-color var(--motion-fast) ease; }
+.settings-search-control:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent); }
+.settings-search-control > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.settings-search-control input { flex: 1 1 auto; width: 0; min-width: 0; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-base); line-height: 1.2; outline: none; box-shadow: none; }
+.settings-search-control input::placeholder { color: var(--muted); opacity: 1; }
+.settings-search-control input:focus, .settings-search-control input:focus-visible { border: 0; outline: none; box-shadow: none; }
+.settings-search-control .settings-search-clear { display: grid; place-items: center; flex: none; width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.settings-search-control .settings-search-clear:hover { background: var(--panel2); color: var(--text); }
 .settings-search-popover { position: absolute; z-index: 50; top: calc(100% + 8px); left: 0; width: min(420px, calc(100vw - 48px)); padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-pop); }
 .settings-search-summary { margin: 4px 8px 7px; color: var(--muted); font-size: 12px; }
 .settings-search-results { max-height: min(360px, 55vh); overflow-y: auto; }
@@ -67,5 +69,5 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 .settings-search-results > button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 .settings-search-results small { color: var(--muted); font-size: 11px; font-weight: 400; }
 .settings-search-empty { margin: 8px; font-size: 12px; color: var(--muted); white-space: normal; line-height: 1.6; }
-@media (max-width: 680px) { .settings-search { width: 100%; } .settings-search-popover { width: min(420px, calc(100vw - 28px)); } }
+@media (max-width: 768px) { .settings-search { width: 100%; } .settings-search-popover { width: min(420px, calc(100vw - 28px)); } }
 </style>

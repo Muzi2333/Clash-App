@@ -212,9 +212,123 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # ---------- Android（A-R1 实装） ----------
+      - uses: actions/setup-java@v4
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - uses: actions/setup-go@v5
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        with:
+          go-version: '1.26.10'
+
+      - name: Android · 构建 UI 资源
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ui
+          npm ci
+          VITE_APP_BASE=/ npm run build
+
+      - name: Android · 从 core.lock 检出 Clash-Core 并构建 AAR
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        shell: bash
+        env:
+          CORE_REPO: ${{ needs.resolve-core.outputs.core-repo }}
+          CORE_TAG: ${{ needs.resolve-core.outputs.core-tag }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "${CORE_TAG}" "https://github.com/${CORE_REPO}.git" "$RUNNER_TEMP/clash-core"
+          cd "$RUNNER_TEMP/clash-core"
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          gomobile init
+          GOFLAGS="-tags=cmfa,with_gvisor" CGO_LDFLAGS="-Wl,-z,max-page-size=16384" \
+            gomobile bind -target=android/arm64 -androidapi=26 -javapkg=com.muzixy.clashcore \
+            -o "$GITHUB_WORKSPACE/platforms/android/app/libs/clash-core.aar" ./mobile
+          ls -la "$GITHUB_WORKSPACE/platforms/android/app/libs/clash-core.aar"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        with:
+          gradle-version: '8.13'
+
+      - name: Android · 打包（发布密钥存在时产出签名 APK/AAB，否则 Debug 包）
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SIGNING=false
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+            SIGNING=true
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/clash-release.keystore"
+          fi
+          if [ "$SIGNING" = "true" ]; then
+            mkdir -p "$HOME/.gradle"
+            {
+              echo "# CI 注入的发布签名参数（仅本次构建，不进仓库）"
+              echo "clash.release.store.file=$RUNNER_TEMP/clash-release.keystore"
+              echo "clash.release.store.password=$ANDROID_KEYSTORE_PASSWORD"
+              echo "clash.release.key.alias=$ANDROID_KEY_ALIAS"
+              echo "clash.release.key.password=$ANDROID_KEY_PASSWORD"
+            } > "$HOME/.gradle/gradle.properties"
+            gradle -p platforms/android --no-daemon \
+              -Pandroid.aapt2FromMavenOverride="$ANDROID_HOME/build-tools/35.0.0/aapt2.exe" \
+              assembleRelease bundleRelease
+          else
+            echo "::warning::未配置 ANDROID_KEYSTORE_BASE64 等密钥，产出 Debug 签名 APK（不可用于正式发布）"
+            gradle -p platforms/android --no-daemon assembleDebug
+          fi
+
+      - name: Android · 整理产物与校验和
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.resolve-core.outputs.app-version }}
+        run: |
+          set -euo pipefail
+          OUT="platforms/android/app/build/outputs"
+          mkdir -p dist
+          if [ -f "$OUT/apk/release/app-release.apk" ]; then
+            cp "$OUT/apk/release/app-release.apk" "dist/Clash-Android-${APP_VERSION}.apk"
+          elif [ -f "$OUT/apk/debug/app-debug.apk" ]; then
+            cp "$OUT/apk/debug/app-debug.apk" "dist/Clash-Android-${APP_VERSION}-debug.apk"
+          else
+            echo "::error::未找到 APK 产物"; ls -la "$OUT/apk" || true; exit 1
+          fi
+          if [ -f "$OUT/bundle/release/app-release.aab" ]; then
+            cp "$OUT/bundle/release/app-release.aab" "dist/Clash-Android-${APP_VERSION}.aab"
+          fi
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+
+      - name: Android · 上传产物
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
       # ---------- 其余平台占位 ----------
       - name: 平台构建（占位）
-        if: steps.detect.outputs.present == 'true' && matrix.platform != 'windows'
+        if: steps.detect.outputs.present == 'true' && matrix.platform == 'linux' || steps.detect.outputs.present == 'true' && matrix.platform == 'fnos'
         shell: bash
         run: |
           echo "待实现：platforms/${{ matrix.platform }} 的构建脚本"

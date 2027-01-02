@@ -141,13 +141,16 @@ onBeforeUnmount(() => { alive = false; request?.abort() })
 </script>
 
 <template>
+  <Teleport defer to="#page-search">
+    <div class="config-search-wrap app-search">
+      <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
+      <input v-model="query" type="search" class="config-search" :placeholder="t('搜索配置')" :aria-label="t('搜索配置内容')" @keydown="searchKeydown">
+      <span v-if="query.trim()" class="config-search-count" role="status">{{ t(matchCount ? `${activeMatch}/${matchCount}` : '0/0') }}</span>
+      <button v-if="query" type="button" class="config-search-clear" :aria-label="t('清空搜索')" @click="query = ''">×</button>
+    </div>
+  </Teleport>
   <Teleport defer to="#page-actions">
     <div class="config-tools">
-      <div class="config-search-wrap">
-        <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
-        <input v-model="query" type="search" class="config-search" :placeholder="t('搜索配置')" :aria-label="t('搜索配置内容')" @keydown="searchKeydown">
-        <span v-if="query.trim()" class="config-search-count" role="status">{{ t(matchCount ? `${activeMatch}/${matchCount}` : '0/0') }}</span>
-      </div>
       <button class="ghost config-search-nav" type="button" :disabled="!matchCount" :aria-label="t('上一个匹配项')" :title="t('上一个匹配项（Shift + Enter）')" @click="moveMatch(-1)">↑</button>
       <button class="ghost config-search-nav" type="button" :disabled="!matchCount" :aria-label="t('下一个匹配项')" :title="t('下一个匹配项（Enter）')" @click="moveMatch(1)">↓</button>
       <button class="ghost" type="button" @click="format = format === 'formatted' ? 'compact' : 'formatted'">{{ t(format === 'formatted' ? '压缩' : '格式化') }}</button>

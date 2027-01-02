@@ -34,6 +34,9 @@ class ClashVpnService : VpnService(), SocketProtector {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // VpnService remains bound by Android while its VPN interface is active;
+            // stopSelf() alone may not invoke onDestroy(), leaving the TUN and kernel alive.
+            cleanup()
             stopSelf()
             return START_NOT_STICKY
         }

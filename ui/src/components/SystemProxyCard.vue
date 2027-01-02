@@ -203,7 +203,7 @@ onUnmounted(() => {
           <label class="switch"><input type="checkbox" :checked="enabled" :disabled="saving || !management || (!online && !enabled)" :aria-label="t('系统代理')" @change="toggle"><span /></label>
         </div>
       </div>
-      <div class="dashboard-runtime-segment dashboard-runtime-tun">
+      <div v-if="runtime.platform !== 'android'" class="dashboard-runtime-segment dashboard-runtime-tun">
         <div class="dashboard-runtime-toggle">
           <span class="dashboard-runtime-label"><span>{{ t("虚拟网卡(TUN)模式") }}</span><DashboardSettingsButton :label="t('虚拟网卡(TUN)设置')" @click="tunSettingsOpen = true" /></span>
           <label class="switch" :class="{ switching: tunSaving }"><input type="checkbox" :checked="tunDisplayedEnabled" :disabled="tunLoading || tunSaving || remoteTunBusy || Boolean(tunError) || (!tunSupported && !tunEnabled)" :aria-busy="tunSaving" :aria-label="t('虚拟网卡(TUN)模式')" @change="toggleTun"><span /></label>
@@ -240,5 +240,5 @@ onUnmounted(() => {
     </div>
   </div>
   <SystemProxySettingsModal v-if="variant === 'dashboard' && runtime.capabilities.hostProxyEnvironment" :open="proxySettingsOpen" :initial-management="management" @close="proxySettingsOpen = false" @saved="proxySettingsSaved" />
-  <TunSettingsModal v-if="variant === 'dashboard'" :open="tunSettingsOpen" :initial-settings="tunSettings" @close="tunSettingsOpen = false" @saved="tunSettingsSaved" @diagnosed="value => tunCapability = value" />
+  <TunSettingsModal v-if="variant === 'dashboard' && runtime.platform !== 'android'" :open="tunSettingsOpen" :initial-settings="tunSettings" @close="tunSettingsOpen = false" @saved="tunSettingsSaved" @diagnosed="value => tunCapability = value" />
 </template>

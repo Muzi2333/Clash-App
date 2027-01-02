@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppSelect from '@/components/AppSelect.vue'
+import { Search } from 'lucide-vue-next'
 import { t } from '@/services/i18n'
 
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, useId, watch } from 'vue'
@@ -262,7 +263,7 @@ function reorder(row: Row, delta: number) {
     </fieldset>
     <div class="sequence-list-panel">
       <div class="rule-list-toolbar">
-        <input v-model="search" :aria-label="t(`搜索${noun}`)" :placeholder="t(kind === 'rules' ? '搜索规则、类型或策略' : `搜索${noun}名称或类型`)" />
+        <label class="sequence-search app-search"><Search :size="15" aria-hidden="true" /><input v-model="search" :aria-label="t(`搜索${noun}`)" :placeholder="t(kind === 'rules' ? '搜索规则、类型或策略' : `搜索${noun}名称或类型`)" /></label>
         <div class="rule-source-filters" role="group" :aria-label="t('{arg0}来源', { arg0: t(noun) })"><template v-for="option in sourceOptions" :key="option.value"><span v-if="option.value === 'effective'" class="rule-source-filter-divider" aria-hidden="true" /><button type="button" :aria-pressed="sourceFilter === option.value" :class="{ active: sourceFilter === option.value }" :title="option.value === 'effective' ? t('最终生效：前置 + 未排除且通过黑白名单的订阅原始节点 + 后置') : undefined" @click="sourceFilter = option.value">{{ t(option.label) }}<span v-if="option.value !== 'all'">{{ sourceCount(option.value) }}</span></button></template></div>
         <label class="sequence-filter-field sequence-type-filter">{{ t('类型') }}<AppSelect v-model="typeFilter" :aria-label="t('筛选类型')" :options="[{ value: '', label: (t('全部类型')) }, ...(typeOptions).map((type) => ({ value: type, label: (type) }))]" /></label>
         <label v-if="kind === 'rules'" class="sequence-filter-field">{{ t('策略') }}<AppSelect v-model="policyFilter" :aria-label="t('筛选策略')" :options="[{ value: '', label: (t('全部策略')) }, ...(policyOptions).map((item) => ({ value: item, label: (item) }))]" /></label>

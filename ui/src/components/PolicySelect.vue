@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Search } from 'lucide-vue-next'
 import { t } from '@/services/i18n'
 
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
@@ -91,7 +92,7 @@ onUnmounted(() => portalTarget.value?.remove())
       <span :title="modelValue">{{ modelValue || t(placeholder) }}</span><span aria-hidden="true">⌄</span>
     </button>
     <Teleport v-if="portalTarget" :to="portalTarget"><div v-if="open" ref="panel" class="policy-select-panel" :class="panelClass" :style="panelStyle" @keydown="keyboard" @focusout="focusOut">
-      <input ref="searchInput" v-model="search" role="combobox" :aria-label="t('搜索{arg0}', { arg0: t(label) })" :placeholder="t(searchPlaceholder)" autocomplete="off" :aria-expanded="open" :aria-controls="`${id}-list`" :aria-activedescendant="visibleOptions.length ? `${id}-option-${activeIndex}` : undefined" />
+      <label class="policy-search app-search"><Search :size="15" aria-hidden="true" /><input ref="searchInput" v-model="search" role="combobox" :aria-label="t('搜索{arg0}', { arg0: t(label) })" :placeholder="t(searchPlaceholder)" autocomplete="off" :aria-expanded="open" :aria-controls="`${id}-list`" :aria-activedescendant="visibleOptions.length ? `${id}-option-${activeIndex}` : undefined" /></label>
       <div v-if="optionKinds" class="policy-kind-filters" role="group" :aria-label="t('目标类型筛选')">
         <button v-for="item in filters" :key="item.value" type="button" :aria-pressed="filter === item.value" @keydown.enter.stop @keydown.space.stop @click="filter = item.value">{{ t(item.label) }}</button>
       </div>
@@ -107,6 +108,8 @@ onUnmounted(() => portalTarget.value?.remove())
 </template>
 
 <style scoped>
+.policy-search { width: 100%; margin-bottom: 8px; }
+.policy-search > input { width: 0; min-width: 0; }
 .policy-kind-filters { display: flex; flex: none; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; }
 .policy-kind-filters button { flex: 1; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .policy-kind-filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }

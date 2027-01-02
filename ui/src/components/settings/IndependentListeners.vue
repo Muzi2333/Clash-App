@@ -4,7 +4,7 @@ import BaseModal from '@/components/BaseModal.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import PolicySelect from '@/components/PolicySelect.vue'
 import HelpPopover from '@/components/HelpPopover.vue'
-import { RotateCcw } from 'lucide-vue-next'
+import { RotateCcw, Search } from 'lucide-vue-next'
 import { api, errorMessage, jsonRequest } from '@/services/api'
 import { notify } from '@/services/toast'
 import { t } from '@/services/i18n'
@@ -202,7 +202,7 @@ async function save() {
         <p v-if="loading" role="status">{{ t('正在读取…') }}</p>
         <template v-if="loaded">
           <div v-if="unassigned.length && !assignUnassigned" class="listener-confirm"><span>{{ t('发现旧版待分配入口，添加到本配置后默认停用。') }}</span><button class="ghost" type="button" :disabled="blocked || !!editor" @click="assignLegacy">{{ t('添加到本配置') }}</button></div>
-          <div class="listener-toolbar search-toolbar"><input v-model="search" :disabled="blocked || !!editor" type="search" :placeholder="t('搜索名称、目标、地址或端口')" :aria-label="t('搜索入口')"><span class="hint">{{ t('共 {arg0} 个入口', { arg0: rowCount }) }}<template v-if="selected.length"> · {{ t('已选择 {arg0} 个入口', { arg0: selected.length }) }}</template></span><div v-if="selected.length" class="bulk-actions"><button class="ghost" type="button" :disabled="blocked || !!editor" @click="bulkEnable(true)">{{ t('批量启用') }}</button><button class="ghost" type="button" :disabled="blocked || !!editor" @click="bulkEnable(false)">{{ t('批量停用') }}</button><button class="ghost danger" type="button" :disabled="blocked || !!editor" @click="pendingDelete = [...selected]">{{ t('批量删除') }}</button></div></div>
+          <div class="listener-toolbar search-toolbar"><label class="listener-search app-search"><Search :size="15" aria-hidden="true" /><input v-model="search" :disabled="blocked || !!editor" type="search" :placeholder="t('搜索名称、目标、地址或端口')" :aria-label="t('搜索入口')"></label><span class="hint">{{ t('共 {arg0} 个入口', { arg0: rowCount }) }}<template v-if="selected.length"> · {{ t('已选择 {arg0} 个入口', { arg0: selected.length }) }}</template></span><div v-if="selected.length" class="bulk-actions"><button class="ghost" type="button" :disabled="blocked || !!editor" @click="bulkEnable(true)">{{ t('批量启用') }}</button><button class="ghost" type="button" :disabled="blocked || !!editor" @click="bulkEnable(false)">{{ t('批量停用') }}</button><button class="ghost danger" type="button" :disabled="blocked || !!editor" @click="pendingDelete = [...selected]">{{ t('批量删除') }}</button></div></div>
           <div class="listener-table-wrap">
             <table class="listener-table">
               <colgroup><col class="col-select"><col class="col-enabled"><col class="col-name"><col class="col-protocol"><col class="col-udp"><col class="col-address"><col class="col-port"><col class="col-target"><col class="col-status"><col class="col-actions"></colgroup>
@@ -317,13 +317,15 @@ async function save() {
 .listener-scroll { min-height: 0; overflow-y: auto; padding: 0 3px 3px; }
 .listener-toolbar, .listener-check, .listener-confirm, .row-actions, .name-input, .address-input { display: flex; align-items: center; gap: 8px; }
 .listener-toolbar { flex-wrap: wrap; margin: 0 0 12px; gap: 8px 12px; min-height: 32px; font-size: 12px; }
-.listener-toolbar > input[type=search] { flex: 0 1 520px; min-width: 160px; width: 520px; max-width: 100%; }
+.listener-search { flex: 1 1 320px; max-width: 520px; } .listener-search > input { flex: 1; min-width: 0; width: 0; } .listener-toolbar .listener-search { height: 34px; min-height: 34px; } .listener-toolbar .listener-search > input { height: 100%; min-height: 0; padding: 0; font-size: var(--text-base); } .listener-toolbar .listener-search > svg { position: static; width: 15px; height: 15px; }
 .profile-field { display: flex; align-items: center; gap: 8px; flex: 0 1 420px; width: 420px; max-width: 100%; min-width: 180px; }
 .profile-toolbar .listener-check { margin-left: 0; }
 .profile-toolbar > button { flex: none; }
 .bulk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-left: auto; }
 .listener-toolbar .hint { font-size: 12px; white-space: nowrap; }
-.listener-toolbar > input[type=search], .profile-field :deep(.app-select) { height: 32px; min-height: 32px; padding: 0 10px; font-size: 12px; }
+.profile-field :deep(.app-select) { height: 32px; min-height: 32px; padding: 0 10px; font-size: 12px; }
+.listener-toolbar > .listener-search { flex: 1 1 320px; min-width: 0; width: auto; max-width: 520px; }
+.listener-toolbar > .listener-search > input { height: 100%; min-height: 0; padding: 0; font-size: var(--text-base); }
 .profile-field :deep(.app-select) { flex: 1; }
 .listener-check { white-space: nowrap; }
 .listener-check input, .listener-table input[type=checkbox] { width: 14px; height: 14px; margin: 0; padding: 0; flex: none; }
@@ -381,7 +383,8 @@ async function save() {
  .settings-modal-header { flex-wrap: wrap; gap: 8px; }
  .profile-field { flex-basis: 100%; }
  .profile-toolbar .listener-check { margin-left: 0; }
- .search-toolbar > input[type=search] { flex-basis: 100%; }
+ .search-toolbar > .listener-search { flex-basis: 100%; max-width: none; }
+ .search-toolbar > .listener-search > input { width: 0; }
  .listener-auth { max-width: calc(100vw - 72px); }
  .listener-users { grid-template-columns: minmax(0,1fr); }
 }

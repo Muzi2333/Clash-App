@@ -69,6 +69,7 @@ const locationError = ref('')
 const profileUpdating = ref(false)
 const profileJob = ref<ProfileJob | null>(null)
 const refreshing = ref(false)
+let refreshPageAgain = false
 const runtimeControl = ref<RuntimeControl | null>(null)
 const nodeSelecting = ref(false)
 const delayState = ref<DelayState>('idle')
@@ -103,6 +104,7 @@ let coreDownloadCancelRequested = false
 const working = computed(() => ['checking', 'downloading', 'canceling', 'installing', 'starting'].includes(status.value?.bootstrap?.state || ''))
 const downloadRequired = computed(() => status.value?.bootstrap?.state === 'download-required' && status.value.bootstrap.delivery === 'online')
 const downloadAction = computed(() => downloadRequired.value && selectedCoreMode.value === 'managed')
+const embeddedDisconnected = computed(() => status.value?.bootstrap?.mode === 'embedded' && status.value?.bootstrap?.state === 'stopped')
 const bootstrapActive = computed(() => working.value || retryingCore.value)
 const canStopCoreDownload = computed(() => selectedCoreMode.value === 'managed' && status.value?.bootstrap?.delivery === 'online' && ['checking', 'downloading'].includes(status.value?.bootstrap?.state || '') && bootstrapActive.value)
 const bootstrapActionText = computed(() => {
@@ -165,7 +167,7 @@ const finalNodeDelayClass = computed(() => {
   if (delay.state === 'timeout' || delay.state === 'error') return 'bad'
   return latencyClass(delay.value)
 })
-const finalNodeTitle = computed(() => finalNodeName.value ? `${t('最终节点')}：${finalNodeChain.value.join(' → ')}` : '')
+const finalNodeTitle = computed(() => finalNodeName.value ? `${t('当前')}：${finalNodeChain.value.join(' → ')}` : '')
 const currentGroupSort = computed<ProxyNodeSort>(() => groupSorts.value[currentGroup.value?.name || ''] || 'default')
 const currentGroupNodes = computed(() => sortProxyNodeNames(currentGroup.value?.proxy.all || [], currentGroupSort.value, name => nodeDelays.value[name]?.value || 0))
 const groupSelectDisabled = computed(() => config.value.mode === 'global' || config.value.mode === 'direct' || testingGroup.value || Boolean(proxyError.value) || !groups.value.length)
@@ -427,14 +429,17 @@ async function load() {
 }
 
 async function refreshPage() {
-  if (refreshing.value) return
+  if (refreshing.value) {
+    refreshPageAgain = true
+    return
+  }
   refreshing.value = true
   try {
-    if (!status.value) {
-      await load()
-      return
-    }
-    await refreshRuntime(true)
+    do {
+      refreshPageAgain = false
+      if (!status.value) await load()
+      else await refreshRuntime(true)
+    } while (refreshPageAgain && !stopped)
   } finally {
     refreshing.value = false
   }
@@ -445,7 +450,7 @@ async function refreshRuntime(refreshTraffic = false) {
   invalidateExitLocation()
   try {
     const [health, proxyEnvironment] = await Promise.all([
-      refreshCoreHealth(),
+      refreshCoreHealth(refreshTraffic),
       (runtime.value.capabilities.hostProxyEnvironment ? api<ProxyEnvironmentResponse>('/api/system/proxy-environment') : Promise.resolve<ProxyEnvironmentResponse>({})),
       runtimeControl.value?.refreshState(),
     ])
@@ -720,17 +725,17 @@ onBeforeUnmount(() => {
           <div><h2>{{ t(bootstrapActive ? '正在准备 Mihomo Core' : downloadAction ? '需要下载 Mihomo Core' : status.bootstrap?.state === 'error' ? 'Mihomo Core 启用失败' : 'Mihomo Core 未连接') }}</h2><p v-if="bootstrapActive || downloadAction">{{ t(status.bootstrap?.message || 'Manager 正在检查本机 Mihomo') }}</p></div>
           <AppSelect v-model="selectedCoreMode" class="bootstrap-mode-select" :aria-label="t('Core 运行方式')" :disabled="working || retryingCore" @change="coreModeEdited = true" :options="[{ value: 'managed', label: (t('Manager 托管')) }, { value: 'external', label: (t('外部 Core')) }]" />
         </div>
-        <p class="hint">{{ t(downloadAction ? 'all 通用安装包不包含 Core。点击“下载 Core”后，Manager 将下载并校验当前设备架构匹配的官方版本，安装完成后自动启动和检测。' : '切换 Mihomo Core 管理模式后请点击“重新检测”') }}</p>
+        <p v-if="!embeddedDisconnected" class="hint">{{ t(downloadAction ? 'all 通用安装包不包含 Core。点击“下载 Core”后，Manager 将下载并校验当前设备架构匹配的官方版本，安装完成后自动启动和检测。' : '切换 Mihomo Core 管理模式后请点击“重新检测”') }}</p>
         <template v-if="bootstrapActive">
           <div v-if="status.bootstrap?.state === 'downloading'" class="bootstrap-progress"><span :style="{ width: `${Math.max(0, Math.min(100, Number(status.bootstrap?.progress || 0)))}%` }" /></div>
           <div class="hint">{{ t(status.bootstrap?.delivery === 'online' ? '当前是 all 通用安装包，Manager 会从官方 Release 下载并校验匹配的 Core。' : '当前架构安装包已内置官方 Mihomo Core，可本地校验后启用。') }}</div>
         </template>
         <template v-else>
-          <div v-if="!downloadAction" class="local-warning">{{ t(retryCoreError || status.bootstrap?.error || (status.bootstrap?.state === 'stopped' ? status.bootstrap.message : status.error) || '未检测到可用 Core') }}</div>
-          <PortConflictHelp v-if="!downloadAction" :managed="(status.system?.coreMode || status.bootstrap?.mode) === 'managed'" @updated="load" :error="t(retryCoreError || status.bootstrap?.error || status.error || '')" />
+          <div v-if="!downloadAction" class="local-warning" :class="{ 'vpn-disconnected-warning': status.bootstrap?.mode === 'embedded' && status.bootstrap?.state === 'stopped' }">{{ status.bootstrap?.mode === 'embedded' && status.bootstrap?.state === 'stopped' ? t('VPN 未连接，请先启动 VPN') : t(retryCoreError || status.bootstrap?.error || (status.bootstrap?.state === 'stopped' ? status.bootstrap.message : status.error) || '未检测到可用 Core') }}</div>
+          <PortConflictHelp v-if="!downloadAction && !embeddedDisconnected" :managed="(status.system?.coreMode || status.bootstrap?.mode) === 'managed'" @updated="load" :error="t(retryCoreError || status.bootstrap?.error || status.error || '')" />
 
         </template>
-        <div class="actions core-mode-actions"><button class="small" :disabled="retryingCore || working" @click="retryBootstrap">{{ t(bootstrapActionText) }}</button><button v-if="canStopCoreDownload" class="danger small" :disabled="cancelingCoreDownload" @click="stopCoreDownload">{{ t(cancelingCoreDownload ? '正在停止…' : '停止下载') }}</button><a class="ghost btn small" href="#settings?section=core">{{ t("打开设置") }}</a><span v-if="operationMessage" class="inline-operation-state" :class="{ 'error-text': retryCoreError }" role="status" aria-live="polite">{{ t(operationMessage) }}</span></div>
+        <div v-if="!embeddedDisconnected || canStopCoreDownload || operationMessage" class="actions core-mode-actions"><button v-if="!embeddedDisconnected" class="small" :disabled="retryingCore || working" @click="retryBootstrap">{{ t(bootstrapActionText) }}</button><button v-if="canStopCoreDownload" class="danger small" :disabled="cancelingCoreDownload" @click="stopCoreDownload">{{ t(cancelingCoreDownload ? '正在停止…' : '停止下载') }}</button><a v-if="!embeddedDisconnected" class="ghost btn small" href="#settings?section=core">{{ t("打开设置") }}</a><span v-if="operationMessage" class="inline-operation-state" :class="{ 'error-text': retryCoreError }" role="status" aria-live="polite">{{ t(operationMessage) }}</span></div>
         <div v-if="manualCoreAvailable" class="core-manual-fallback">
           <div class="core-manual-copy"><strong>{{ t("手动下载安装") }}</strong><span>{{ t("自动下载较慢或失败时，可下载当前设备架构对应的官方 `.gz` 文件，再上传安装。") }}</span></div>
           <div class="actions core-manual-actions">
@@ -750,11 +755,13 @@ onBeforeUnmount(() => {
         <div class="dashboard-overview-head">
           <div class="dashboard-overview-heading">
             <h2 id="connection-overview-title"><a class="dashboard-section-link" href="#proxies"><span class="dashboard-section-title">{{ t("当前连接") }}</span><span class="dashboard-title-arrow" aria-hidden="true" /></a></h2>
-            <span v-if="finalNodeName" class="dashboard-final-node" :title="finalNodeTitle">
-              <span class="dashboard-final-node-label">{{ t("最终节点") }}</span>
-              <span class="dashboard-final-node-name">{{ finalNodeName }}</span>
-              <span class="dashboard-final-node-delay" :class="finalNodeDelayClass">{{ finalNodeDelayText }}</span>
-            </span>
+            <Teleport to="#page-title-meta">
+              <span v-if="finalNodeName" class="dashboard-final-node" :title="finalNodeTitle">
+                <span class="dashboard-final-node-label">{{ t("当前") }}</span>
+                <span class="dashboard-final-node-name">{{ finalNodeName }}</span>
+                <span class="dashboard-final-node-delay" :class="finalNodeDelayClass">{{ finalNodeDelayText }}</span>
+              </span>
+            </Teleport>
           </div>
           <span class="dashboard-online"><span class="core-dot online" />{{ t("已连接") }}</span>
         </div>

@@ -142,6 +142,8 @@ export interface ProxiesResponse {
   proxies?: Record<string, ProxyNode>
   groupOrder?: string[]
   groupOrderSource?: 'startup' | 'managed' | string
+  hideGlobalInRule?: boolean
+  runtimeMode?: RuntimeMode
 }
 
 export interface ProxyProvider {
@@ -188,7 +190,7 @@ export interface ProfileJob {
   stage?: string
   message?: string
   error?: string
-  result?: { target?: string; unchanged?: boolean; durationMs?: number; stages?: Record<string, number>; lastDownload?: ProfileItem['lastDownload'] }
+  result?: { target?: string; unchanged?: boolean; durationMs?: number; stages?: Record<string, number>; activation?: { method?: string }; lastDownload?: ProfileItem['lastDownload'] }
 }
 
 export interface ProfileItem {

@@ -4,6 +4,7 @@ import { countLabel, t } from '@/services/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { Search } from 'lucide-vue-next'
 import AsyncState from '@/components/AsyncState.vue'
+import BaseModal from '@/components/BaseModal.vue'
 import { api, errorMessage } from '@/services/api'
 import { formatBytes } from '@/services/format'
 import { notify } from '@/services/toast'
@@ -16,6 +17,8 @@ const items = computed(() => data.value.connections || [])
 
 const query = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
+const confirmCloseAll = ref(false)
+const closeAllConfirmText = computed(() => keywords.value.length ? '关闭所有当前连接，包括筛选结果以外的连接？' : '关闭所有当前连接？')
 const keywords = computed(() => query.value.trim().toLowerCase().split(/\s+/).filter(Boolean))
 const filteredItems = computed(() => {
   if (!keywords.value.length) return items.value
@@ -66,12 +69,22 @@ async function load() {
   }
 }
 async function close(id?: string) {
-  if (!id && !confirm(t(keywords.value.length ? '关闭所有当前连接，包括筛选结果以外的连接？' : '关闭所有当前连接？'))) return
+  if (!id) {
+    confirmCloseAll.value = true
+    return
+  }
+  await closeConnection(id)
+}
+async function closeConnection(id?: string) {
   try {
     await api(id ? `/api/connections/${encodeURIComponent(id)}` : '/api/connections', { method: 'DELETE' })
     notify(id ? '连接已关闭' : '已关闭全部连接')
     await load()
   } catch (cause) { notify(errorMessage(cause), true) }
+}
+async function confirmCloseAllNow() {
+  confirmCloseAll.value = false
+  await closeConnection()
 }
 defineExpose({ refreshPage: load })
 onMounted(load)
@@ -85,12 +98,14 @@ onMounted(load)
     </div>
   </Teleport>
 
-  <Teleport defer to="#page-actions">
-    <div class="rule-search connection-search">
+  <Teleport defer to="#page-actions-lead">
+    <div class="rule-search app-search connection-search">
       <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
       <input ref="searchInput" v-model="query" :aria-label="t('筛选连接')" :placeholder="t('搜索地址、进程、规则或代理链')" autocomplete="off" @keydown.esc="clearSearch">
       <button v-if="query" type="button" class="search-clear" :aria-label="t('清空搜索')" @click="clearSearch">×</button>
     </div>
+  </Teleport>
+  <Teleport defer to="#page-actions">
     <button class="danger small" :disabled="loading || !!error || !items.length" @click="close()">{{ t('关闭全部') }}</button>
   </Teleport>
 
@@ -128,9 +143,18 @@ onMounted(load)
     </div>
     <div v-else class="empty">{{ t(items.length ? '没有匹配的连接' : '当前没有活动连接') }}</div>
   </AsyncState>
+  <BaseModal :open="confirmCloseAll" :title="t('确认关闭所有连接')" card-class="confirm-action-modal" @close="confirmCloseAll = false">
+    <p class="hint">{{ t(closeAllConfirmText) }}</p>
+    <div class="actions confirm-action-buttons">
+      <button class="ghost" @click="confirmCloseAll = false">{{ t('取消') }}</button>
+      <button class="danger" @click="confirmCloseAllNow">{{ t('关闭全部') }}</button>
+    </div>
+  </BaseModal>
 </template>
 
 <style scoped>
-.connection-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+:global(.modal-card.confirm-action-modal) { width: min(460px, 100%); }
+.confirm-action-buttons { justify-content: flex-end; margin-top: 16px; }
+.connection-summary { display: flex; align-items: center; flex-wrap: nowrap; min-width: 0; white-space: nowrap; gap: 2px 8px; }
 .connection-totals { color: var(--muted); font-size: var(--text-sm); }
 </style>

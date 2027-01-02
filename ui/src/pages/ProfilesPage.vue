@@ -11,7 +11,7 @@ import ProfileExtensionEditor from '@/components/ProfileExtensionEditor.vue'
 import RuleImportModal from '@/components/RuleImportModal.vue'
 import { api, errorMessage, isAbortError, jsonRequest } from '@/services/api'
 import { formatBytes, formatTime, normalizeSubscriptionInfo } from '@/services/format'
-import { restartAndroidVpn } from '@/services/android-vpn'
+import { pickAndroidConfigFile, restartAndroidVpn } from '@/services/android-vpn'
 import { runtime } from '@/services/runtime'
 import { streamProfileJob } from '@/services/profile-jobs'
 import { dismissConfigErrors, notify } from '@/services/toast'
@@ -70,6 +70,7 @@ async function toggleDefaultSubscription(item: ProfileItem) {
 }
 const loading = ref(true), error = ref(''), localLoading = ref(true), localError = ref(''), modal = ref<'remote' | 'file' | null>(null)
 const items = ref<ProfileItem[]>([]), discovery = ref<LocalDiscoveryResponse>({}), editing = ref<ProfileItem | null>(null), busyId = ref('')
+const deleteTarget = ref<ProfileItem | null>(null)
 const profileJobs = reactive<Record<string, ProfileJob>>({})
 const extensionProfile = ref<ProfileItem | null>(null), extensionKind = ref<ProfileExtensionKind | null>(null)
 const extensionGlobal = ref(false)
@@ -122,6 +123,18 @@ watch(presetUserAgents, options => {
   form.userAgent = selected
   uaSelection.value = 'custom'
 })
+
+async function chooseAndroidConfigFile() {
+  if (busyId.value === 'file') return
+  try {
+    const picked = await pickAndroidConfigFile()
+    if (!picked) return
+    selectedFile.value = new File([picked.content], picked.name, { type: 'text/yaml' })
+    fileName.value = picked.name.replace(/\.(?:ya?ml|txt)$/i, '') || '本地配置'
+  } catch (cause) {
+    notify(errorMessage(cause), true)
+  }
+}
 
 function openRemote(item?: ProfileItem) {
   editing.value = item || null
@@ -232,7 +245,7 @@ async function saveRemote() {
 async function importFile() {
   if (!selectedFile.value) return notify('请选择文件', true)
   busyId.value = 'file'
-  try { await api('/api/profiles/import', jsonRequest('POST', { name: fileName.value.trim() || '本地配置', content: await selectedFile.value.text() })); modal.value = null; notify('已导入'); await loadProfiles() }
+  try { await api('/api/profiles/import', jsonRequest('POST', { name: fileName.value.trim() || '本地配置', content: await selectedFile.value.text() })); modal.value = null; notify('已导入'); selectedFile.value = null; fileName.value = '本地配置'; await loadProfiles() }
   catch (cause) { notify(errorMessage(cause), true) }
   finally { busyId.value = '' }
 }
@@ -280,7 +293,12 @@ async function extensionSaved() {
 function update(item: ProfileItem) { return runProfileJob(item, 'update') }
 function activate(item: ProfileItem) { return runProfileJob(item, 'activate') }
 async function remove(item: ProfileItem) {
-  if (!confirm(t('确定删除这个配置吗？'))) return
+  deleteTarget.value = item
+}
+async function confirmRemove() {
+  const item = deleteTarget.value
+  if (!item) return
+  deleteTarget.value = null
   try { await api(`/api/profiles/${item.id}`, { method: 'DELETE' }); notify('已删除'); await loadProfiles() }
   catch (cause) { notify(errorMessage(cause), true) }
 }
@@ -308,6 +326,9 @@ onBeforeUnmount(() => {
   jobControllers.forEach(controller => controller.abort())
   jobControllers.clear()
 })
+// 页面刷新入口：供 App 的 refreshActivePage() 调用，避免通过 refreshKey 重建组件
+// 导致打开的导入对话框与已选文件状态被重置（Android 回到前台时 onWindowFocusChanged 会触发刷新）。
+defineExpose({ refreshPage: async () => { await Promise.all([loadProfiles(), scan()]) } })
 </script>
 
 <template>
@@ -429,9 +450,16 @@ onBeforeUnmount(() => {
       <button class="small" :disabled="busyId === 'remote'" @click="saveRemote">{{ t(busyId === 'remote' ? '处理中…' : editing ? '保存修改' : '添加订阅') }}</button>
     </div>
   </BaseModal>
-  <BaseModal :open="modal === 'file'" :title="t('从当前电脑导入 YAML')" @close="modal = null"><div class="hint" style="margin-bottom:12px">{{ t("这里选择的是当前浏览器所在电脑上的文件；服务端本机配置请使用页面底部的自动扫描。") }}</div><div class="field"><label for="profile-file-name">{{ t("名称") }}</label><input id="profile-file-name" v-model="fileName"></div><div class="field" style="margin-top:10px"><label for="profile-file-input">{{ t("选择文件") }}</label><input id="profile-file-input" type="file" accept=".yaml,.yml,.txt" @change="selectedFile = ($event.target as HTMLInputElement).files?.[0] || null"></div><div class="actions" style="margin-top:16px"><button :disabled="busyId === 'file'" @click="importFile">{{ t(busyId === 'file' ? '处理中…' : '导入') }}</button><button class="ghost" @click="modal = null">{{ t("取消") }}</button></div></BaseModal>
+  <BaseModal :open="modal === 'file'" :title="t(runtime.platform === 'android' ? '从 Android 设备导入 YAML' : '从当前电脑导入 YAML')" @close="modal = null"><div class="hint" style="margin-bottom:12px">{{ t(runtime.platform === 'android' ? '从 Android 文件选择器选择配置文件；文件内容仅用于导入到当前 Clash 配置列表。' : '这里选择的是当前浏览器所在电脑上的文件；服务端本机配置请使用页面底部的自动扫描。') }}</div><div class="field"><label for="profile-file-name">{{ t("名称") }}</label><input id="profile-file-name" v-model="fileName"></div><div class="field" style="margin-top:10px"><label for="profile-file-input">{{ t("选择文件") }}</label><div v-if="runtime.platform === 'android'" class="actions"><button type="button" class="ghost" :disabled="busyId === 'file'" @click="chooseAndroidConfigFile">{{ t(selectedFile ? selectedFile.name : '浏览 Android 文件') }}</button><span v-if="selectedFile" class="muted">{{ t(formatBytes(selectedFile.size)) }}</span></div><input v-else id="profile-file-input" type="file" accept=".yaml,.yml,.txt" @change="selectedFile = ($event.target as HTMLInputElement).files?.[0] || null"></div><div class="actions" style="margin-top:16px"><button :disabled="busyId === 'file' || !selectedFile" @click="importFile">{{ t(busyId === 'file' ? '处理中…' : '导入') }}</button><button class="ghost" @click="modal = null">{{ t("取消") }}</button></div></BaseModal>
   <ProfileExtensionEditor :open="Boolean(extensionKind && (extensionGlobal || extensionProfile))" :profile="extensionProfile" :kind="extensionKind" :global="extensionGlobal" @saved="extensionSaved" @close="closeExtension" />
   <RuleImportModal :open="ruleImportOpen" :profile="ruleImportProfile" @close="ruleImportOpen = false" @saved="loadProfiles" />
+  <BaseModal :open="Boolean(deleteTarget)" :title="t('确认删除')" card-class="confirm-action-modal" @close="deleteTarget = null">
+    <p class="hint">{{ t('确定删除这个配置吗？') }}<template v-if="deleteTarget"> · {{ deleteTarget.name }}</template></p>
+    <div class="actions confirm-action-buttons">
+      <button class="ghost" @click="deleteTarget = null">{{ t('取消') }}</button>
+      <button class="danger" @click="confirmRemove">{{ t('删除') }}</button>
+    </div>
+  </BaseModal>
 </template>
 
 <style scoped>

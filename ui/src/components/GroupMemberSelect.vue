@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { Search } from 'lucide-vue-next'
 import { t } from '@/services/i18n'
 
 const props = defineProps<{ modelValue: string[]; options: string[]; disabled: boolean; label: string; placeholder: string; searchPlaceholder: string; exclude?: string }>()
@@ -82,7 +83,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside, tru
       <span>{{ preview || placeholder }}</span><span aria-hidden="true">⌄</span>
     </button>
     <Teleport to="body"><div v-if="open" :id="`${id}-panel`" ref="panel" class="policy-select-panel group-member-panel" :style="panelStyle" role="dialog" :aria-label="t('{arg0}候选', { arg0: label })" @keydown="keyboard" @focusout="focusOut">
-      <input ref="searchInput" v-model="search" :aria-label="t('搜索{arg0}', { arg0: label })" :placeholder="searchPlaceholder" autocomplete="off" :aria-controls="`${id}-list`" />
+      <label class="group-member-search app-search"><Search :size="15" aria-hidden="true" /><input ref="searchInput" v-model="search" :aria-label="t('搜索{arg0}', { arg0: label })" :placeholder="searchPlaceholder" autocomplete="off" :aria-controls="`${id}-list`" /></label>
       <div class="group-member-actions">
         <button type="button" class="ghost small" :disabled="disabled || bulkSelectedCount === bulkOptions.length" @click="selectMatches(true)">{{ t(search.trim() ? '全选匹配项' : '全选') }}</button>
         <button type="button" class="ghost small" :disabled="disabled || !bulkSelectedCount" @click="selectMatches(false)">{{ t(search.trim() ? '取消匹配项选择' : '取消全选') }}</button>
@@ -102,6 +103,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside, tru
 
 <style scoped>
 .group-member-select{min-width:0;width:100%}
+.group-member-search{margin-bottom:8px}.group-member-search>input{width:0;min-width:0}
 .group-member-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
 .group-member-actions button{padding:4px 8px;font-size:11px}
 .group-member-actions span{margin-left:auto;font-size:11px;white-space:nowrap}

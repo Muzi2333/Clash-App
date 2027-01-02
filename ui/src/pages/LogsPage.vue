@@ -144,8 +144,10 @@ onBeforeUnmount(() => { pageDisposed = true; displayController.abort(); window.r
 </script>
 
 <template>
+  <Teleport defer to="#page-search">
+    <div class="log-search-wrap app-search"><Search :size="14" :stroke-width="1.8" aria-hidden="true" /><input v-model="query" type="search" class="log-search" :placeholder="t(historyMode ? '搜索保留的历史日志' : '搜索最近日志')" :aria-label="t('搜索日志')" @keydown.enter="historyMode && load()"></div>
+  </Teleport>
   <Teleport defer to="#page-actions"><div class="log-tools">
-    <div class="log-search-wrap"><Search :size="14" :stroke-width="1.8" aria-hidden="true" /><input v-model="query" type="search" class="log-search" :placeholder="t(historyMode ? '搜索保留的历史日志' : '搜索最近日志')" :aria-label="t('搜索日志')" @keydown.enter="historyMode && load()"></div>
     <AppSelect :model-value="limit" :disabled="logDisplayLoading || logDisplaySaving || !logDisplayReady" class="log-limit-select" :aria-label="t('显示行数')" @update:model-value="changeLimit" :options="[...(logLineOptions).map((value) => ({ value: value, label: (value) + ' ' + (t('行')) }))]" />
     <AppSelect v-if="!isCore" v-model="level" class="log-level-select" :aria-label="t('显示级别')" @change="load()" :options="[...(['debug', 'info', 'warning', 'error']).map((value) => ({ value: (value), label: (value) }))]" />
   </div></Teleport>
@@ -169,11 +171,13 @@ onBeforeUnmount(() => { pageDisposed = true; displayController.abort(); window.r
       </div>
       <span class="muted log-status-text" :title="summary + (currentStats ? ` · ${bytes(currentStats.size)} / ${bytes(currentStats.maxBytes)}` : '')">{{ summary }}<template v-if="currentStats"> · {{ bytes(currentStats.size) }} / {{ bytes(currentStats.maxBytes) }}</template></span>
     </div>
-    <div class="log-secondary-actions">
-      <button class="ghost" @click="changeMode">{{ t(historyMode ? '实时日志' : '历史查询') }}</button><button class="ghost" @click="openSettings">{{ t('日志设置') }}</button>
-      <button class="ghost danger" @click="clearHistory">{{ t(isCore ? '清空 Core 输出日志' : '清空历史日志') }}</button><button v-if="!historyMode" class="ghost primary" @click="toggle">{{ t(running ? '停止' : '继续') }}</button>
+    <div class="log-summary-actions">
+      <div class="log-secondary-actions">
+        <button class="ghost" @click="changeMode">{{ t(historyMode ? '实时日志' : '历史查询') }}</button><button class="ghost" @click="openSettings">{{ t('日志设置') }}</button>
+        <button class="ghost danger" @click="clearHistory">{{ t(isCore ? '清空 Core 输出日志' : '清空历史日志') }}</button><button v-if="!historyMode" class="ghost primary" @click="toggle">{{ t(running ? '停止' : '继续') }}</button>
+      </div>
+      <label class="log-wrap-control"><span>{{ t('自动换行') }}</span><span class="switch quick-switch"><input v-model="wrapLines" type="checkbox"><span /></span></label>
     </div>
-    <label class="log-wrap-control"><span>{{ t('自动换行') }}</span><span class="switch quick-switch"><input v-model="wrapLines" type="checkbox"><span /></span></label>
   </div>
   <p v-if="isCore && currentStats?.error" class="error log-storage-error" role="alert">{{ currentStats.error }}</p>
   <div ref="box" @scroll.passive="trackScroll" class="logs logs-full persistent-horizontal-scrollbar" :class="{ 'wrap-lines': wrapLines, 'core-output': isCore }"><template v-if="isCore"><div v-for="line in visibleCore" :key="line.key" class="core-log-line"><LogMessage :text="line.message" :query="query" /><span v-if="line.truncated" class="muted"> {{ t('（此行过长，已截断）') }}</span></div></template><template v-else><div v-for="item in visible" :key="item.key" class="log-line" :class="`log-${item.level}`"><span :title="item.time"><HighlightText :text="item.time" :query="query" /></span><span><HighlightText :text="item.level" :query="query" /></span><span><LogMessage :text="item.message" :query="query" /></span></div></template><div v-if="!(isCore ? visibleCore.length : visible.length) && !loading" class="empty">{{ t(error ? '日志读取失败，请重新读取' : queryDirty ? '筛选已更改，请点击查询' : query ? '没有匹配的日志' : isCore ? '暂无托管 Core 输出日志' : '暂无日志') }}</div></div>
@@ -229,6 +233,6 @@ onBeforeUnmount(() => { pageDisposed = true; displayController.abort(); window.r
 .log-core-storage button,.log-settings-actions button{flex:none;height:28px;min-height:28px;padding:0 10px;border-radius:7px;font-size:11px;line-height:26px}
 .log-settings-actions{width:100%;display:flex;justify-content:flex-end;gap:8px}
 .error{color:var(--bad);overflow-wrap:anywhere}
-@media(max-width:680px){.log-history-tools{padding:6px 16px}}
+@media(max-width:768px){.log-history-tools{padding:6px 16px}}
 @media(max-width:540px){.log-policy-fields{grid-template-columns:1fr 1fr}}
 </style>

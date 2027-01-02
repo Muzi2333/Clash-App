@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Search } from 'lucide-vue-next'
 import HelpPopover from '@/components/HelpPopover.vue'
 import SequenceFormDialog from '@/components/SequenceFormDialog.vue'
 import { api, errorMessage, isAbortError } from '@/services/api'
@@ -31,7 +32,7 @@ onBeforeUnmount(() => controller?.abort())
 <template>
   <SequenceFormDialog :open="open" :title="t('选择飞牛应用直连')" compact @close="emit('close')">
     <div class="fnos-app-note"><span>{{ t('所选应用将添加为全局前置直连规则。') }}</span><HelpPopover :teleport="false" :label="t('选择飞牛应用直连')"><span>{{ t('勾选后添加全局前置直连规则，并启用进程识别；点击主编辑器的保存并应用后生效。') }}</span><span>{{ t('仅匹配应用安装目录内的程序，在规则模式下生效；系统解释器、外部子进程和 Docker 容器不保证覆盖。') }}</span></HelpPopover></div>
-    <input v-model="search" type="search" :aria-label="t('搜索已安装应用')" :placeholder="t('搜索已安装应用')" />
+    <label class="fnos-app-search app-search"><Search :size="15" aria-hidden="true" /><input v-model="search" type="search" :aria-label="t('搜索已安装应用')" :placeholder="t('搜索已安装应用')" /></label>
     <p v-if="loading" role="status">{{ t('正在读取已安装应用…') }}</p>
     <div v-else-if="error" role="alert"><p class="sequence-error">{{ t(error) }}</p><button type="button" class="ghost small" @click="load">{{ t('重试') }}</button></div>
     <p v-else-if="!visible.length" class="muted">{{ t('没有可显示的已安装应用') }}</p>
@@ -48,6 +49,6 @@ onBeforeUnmount(() => controller?.abort())
 
 <style scoped>
 .fnos-app-note{display:flex;align-items:center;gap:6px;margin-bottom:10px;color:var(--muted);font-size:12px;line-height:1.5}
-p{margin:0 0 10px;line-height:1.5}input[type=search]{width:100%;margin-bottom:10px}.fnos-app-list{border:1px solid var(--line);border-radius:7px;overflow:hidden}.fnos-app-row{display:flex;align-items:center;gap:8px;min-height:38px;padding:6px 10px}.fnos-app-row+.fnos-app-row{border-top:1px solid var(--line)}.fnos-app-row>label{display:flex;align-items:center;gap:9px;flex:1;min-width:0;margin:0;cursor:pointer}.fnos-app-row input{flex:none;width:14px;height:14px;min-height:14px;padding:0;margin:0}.fnos-app-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}.fnos-app-row small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}.fnos-app-row .tag{flex:none;font-size:11px;padding:2px 7px}.fnos-app-row :deep(.help-popover-trigger){font-size:11px;white-space:nowrap}
+p{margin:0 0 10px;line-height:1.5}.fnos-app-search{margin-bottom:10px}.fnos-app-list{border:1px solid var(--line);border-radius:7px;overflow:hidden}.fnos-app-row{display:flex;align-items:center;gap:8px;min-height:38px;padding:6px 10px}.fnos-app-row+.fnos-app-row{border-top:1px solid var(--line)}.fnos-app-row>label{display:flex;align-items:center;gap:9px;flex:1;min-width:0;margin:0;cursor:pointer}.fnos-app-row input{flex:none;width:14px;height:14px;min-height:14px;padding:0;margin:0}.fnos-app-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}.fnos-app-row small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}.fnos-app-row .tag{flex:none;font-size:11px;padding:2px 7px}.fnos-app-row :deep(.help-popover-trigger){font-size:11px;white-space:nowrap}
 @media(max-width:480px){.fnos-app-row small{display:none}.fnos-app-note{align-items:flex-start}}
 </style>

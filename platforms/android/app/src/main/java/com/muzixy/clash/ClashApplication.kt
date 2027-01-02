@@ -13,6 +13,7 @@ import java.io.File
 class ClashApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         syncWebAssets()
         ClashCoreController.initialize(this)
     }

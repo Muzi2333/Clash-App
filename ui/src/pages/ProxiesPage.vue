@@ -105,7 +105,7 @@ async function load() {
     const data = await api<ProxiesResponse>('/api/proxies')
     rawProxies.value = data.proxies || {}
     if (data.delayContext) delayTests.setContext(data.delayContext)
-    const entries = Object.entries(rawProxies.value).filter(([, proxy]) => proxy.all?.length)
+    const entries = Object.entries(rawProxies.value).filter(([name, proxy]) => proxy.all?.length && !(name === 'GLOBAL' && data.hideGlobalInRule && data.runtimeMode === 'rule'))
     const map = new Map(entries), seen = new Set<string>(), ordered: ProxyGroup[] = []
     for (const name of data.groupOrder || []) if (map.has(name) && !seen.has(name)) { ordered.push({ name, proxy: map.get(name)! }); seen.add(name) }
     for (const [name, proxy] of entries) if (!seen.has(name)) ordered.push({ name, proxy })
@@ -214,17 +214,20 @@ async function healthcheckProvider(name: string) {
   finally { const next = new Set(checkingProviders.value); next.delete(name); checkingProviders.value = next }
 }
 onMounted(() => { void delayTests.restore(); void load() })
+defineExpose({ refreshPage: () => load() })
 </script>
 
 <template>
+  <Teleport defer to="#page-search">
+    <div class="proxy-search app-search" @click="searchInput?.focus()">
+      <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
+      <input ref="searchInput" v-model="query" :placeholder="t('搜索代理组或节点')" :aria-label="t('搜索代理组或节点')" autocomplete="off">
+      <button v-if="query" type="button" class="search-clear" :aria-label="t('清空搜索')" @click="query = ''">×</button>
+    </div>
+  </Teleport>
   <Teleport defer to="#page-actions">
     <div class="proxy-topbar-tools">
-      <div class="proxy-search" @click="searchInput?.focus()">
-        <Search :size="14" :stroke-width="1.8" aria-hidden="true" />
-        <input ref="searchInput" v-model="query" :placeholder="t('搜索代理组或节点')" :aria-label="t('搜索代理组或节点')" autocomplete="off">
-        <button v-if="query" type="button" class="search-clear" :aria-label="t('清空搜索')" @click="query = ''">×</button>
-      </div>
-      <span class="search-result">{{ t(query ? `${filtered.length} 组 · ${visibleNodeCount} 个节点` : '') }}</span>
+      <span class="search-result" aria-hidden="true">{{ t(query ? `${filtered.length} 组 · ${visibleNodeCount} 个节点` : '') }}</span>
       <button class="ghost rule-provider-trigger" @click="openProviderManager">{{ t("策略组") }} <span v-if="providersLoaded">{{ t(providerEntries.length) }}</span></button>
       <button class="ghost" :disabled="loading || !groups.length" @click="toggleAll">{{ t(allExpanded ? '全部收起' : '全部展开') }}</button>
       <button class="ghost primary" :disabled="loading || !groups.length || delayTestBusy" :aria-busy="allGroupsTesting" :title="delayTestBusy && !allGroupsTesting ? t('已有测速任务正在进行') : undefined" @click="testAllGroups">{{ t(allGroupsTesting ? '测试中…' : '延迟测试') }}</button>
@@ -296,7 +299,7 @@ onMounted(() => { void delayTests.restore(); void load() })
 .proxy-latency-spinner { animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .proxy-latency-spinner { animation: none; } }
 .proxy-delay-error { margin: -5px 17px 12px; color: var(--bad); font-size: 11px; overflow-wrap: anywhere; }
-@media (max-width: 680px) {
+@media (max-width: 768px) {
   .proxy-card-head { position: relative; }
   .proxy-summary { max-width: calc(100% - 34px); }
   .proxy-head-actions { flex-wrap: wrap; overflow-x: visible; }
