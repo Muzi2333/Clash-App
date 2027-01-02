@@ -256,6 +256,7 @@ jobs:
           go install golang.org/x/mobile/cmd/gomobile@latest
           go install golang.org/x/mobile/cmd/gobind@latest
           gomobile init
+          mkdir -p "$GITHUB_WORKSPACE/platforms/android/app/libs"
           GOFLAGS="-tags=cmfa,with_gvisor" CGO_LDFLAGS="-Wl,-z,max-page-size=16384" \
             gomobile bind -target=android/arm64 -androidapi=26 -javapkg=com.muzixy.clashcore \
             -o "$GITHUB_WORKSPACE/platforms/android/app/libs/clash-core.aar" ./mobile
