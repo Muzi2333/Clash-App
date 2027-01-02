@@ -77,8 +77,16 @@ export function useAppUpdateFlow() {
     actionError.value = ''
     modalOpen.value = true
     // 从设置页“立即更新”进入时，如果尚未拿到详细版本信息，后台补充检查一次供弹窗展示。
-    if (isWindows.value && !windowsInfo.value.latest?.tag) {
-      void windowsUpdate.check(false).then(applyWindowsUpdateResult).catch(() => undefined)
+    if (isWindows.value) {
+      if (!windowsInfo.value.latest?.tag) {
+        void windowsUpdate.check(false).then(applyWindowsUpdateResult).catch(() => undefined)
+      }
+      return
+    }
+    // Android 等端：设置页“立即更新”可能早于启动检查完成，此时 info 里没有 latest，
+    // 弹窗只能显示 v-- 且确认更新拿不到 APK 地址，这里补一次检查。
+    if (runtime.value.capabilities.appUpdates && !notice.info.value.latest?.tag) {
+      void notice.check().catch(() => undefined)
     }
   }
 
@@ -102,7 +110,13 @@ export function useAppUpdateFlow() {
     // Android：走 APK 应用内更新链路（Kotlin 下载 + SHA-256 校验 + FileProvider 安装）。
     if (isAndroid.value) {
       try {
-        await apkUpdate.install(info.value.latest?.asset?.url)
+        let assetUrl = notice.info.value.latest?.asset?.url
+        if (!assetUrl) {
+          // 弹窗打开时补检查可能尚未返回或失败，确认更新前再取一次最新结果。
+          const result = await notice.check()
+          assetUrl = result.latest?.asset?.url
+        }
+        await apkUpdate.install(assetUrl)
       } catch (cause) {
         actionError.value = errorMessage(cause)
       }
