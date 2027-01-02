@@ -250,6 +250,9 @@ jobs:
           set -euo pipefail
           git clone --depth 1 --branch "${CORE_TAG}" "https://github.com/${CORE_REPO}.git" "$RUNNER_TEMP/clash-core"
           cd "$RUNNER_TEMP/clash-core"
+          # 新版 gomobile 要求 golang.org/x/mobile 在 go.mod 依赖图内；tag 版本尚未声明，构建前临时补齐。
+          go get golang.org/x/mobile@latest
+          go get -tool golang.org/x/mobile/cmd/gobind@latest
           go install golang.org/x/mobile/cmd/gomobile@latest
           go install golang.org/x/mobile/cmd/gobind@latest
           gomobile init
