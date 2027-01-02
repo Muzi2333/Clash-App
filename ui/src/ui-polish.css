@@ -1151,3 +1151,44 @@ html[data-theme="light"] :is(.dashboard-overview-head h2,.dashboard-runtime-head
     inset: -14px;
   }
 }
+
+/* Desktop / Windows: the five two-row page headers (proxies, config, rules,
+   connections, logs) merge into one row; mobile keeps the two-row layout. */
+@media (min-width: 769px) {
+  .topbar.topbar-page-proxies,
+  .topbar.topbar-page-config,
+  .topbar.topbar-page-rules,
+  .topbar.topbar-page-connections,
+  .topbar.topbar-page-logs {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 56px;
+    min-height: 56px;
+    padding-block: 0;
+  }
+  .topbar.topbar-page-proxies > .topbar-main-row,
+  .topbar.topbar-page-config > .topbar-main-row,
+  .topbar.topbar-page-rules > .topbar-main-row,
+  .topbar.topbar-page-connections > .topbar-main-row,
+  .topbar.topbar-page-logs > .topbar-main-row {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 32px;
+  }
+  .topbar.topbar-page-proxies > .top-actions,
+  .topbar.topbar-page-config > .top-actions,
+  .topbar.topbar-page-rules > .top-actions,
+  .topbar.topbar-page-connections > .top-actions,
+  .topbar.topbar-page-logs > .top-actions {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 32px;
+    justify-content: flex-end;
+  }
+  .topbar.topbar-page-connections > .topbar-main-row { flex: 0 1 auto; }
+  .topbar.topbar-page-connections > .top-actions { flex: 1 1 auto; justify-content: flex-start; }
+}
