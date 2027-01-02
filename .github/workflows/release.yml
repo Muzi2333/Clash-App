@@ -308,12 +308,16 @@ jobs:
           OUT="platforms/android/app/build/outputs"
           mkdir -p dist
           if [ -f "$OUT/apk/release/app-release.apk" ]; then
-            cp "$OUT/apk/release/app-release.apk" "dist/Clash-Android-${APP_VERSION}.apk"
+            APK_NAME="Clash-Android-${APP_VERSION}.apk"
+            cp "$OUT/apk/release/app-release.apk" "dist/${APK_NAME}"
           elif [ -f "$OUT/apk/debug/app-debug.apk" ]; then
-            cp "$OUT/apk/debug/app-debug.apk" "dist/Clash-Android-${APP_VERSION}-debug.apk"
+            APK_NAME="Clash-Android-${APP_VERSION}-debug.apk"
+            cp "$OUT/apk/debug/app-debug.apk" "dist/${APK_NAME}"
           else
             echo "::error::未找到 APK 产物"; ls -la "$OUT/apk" || true; exit 1
           fi
+          # 应用内更新（ApkUpdateManager）会拉取 `<apk 地址>.sha256` 校验下载完整性。
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
           if [ -f "$OUT/bundle/release/app-release.aab" ]; then
             cp "$OUT/bundle/release/app-release.aab" "dist/Clash-Android-${APP_VERSION}.aab"
           fi
