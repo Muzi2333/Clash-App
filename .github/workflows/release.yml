@@ -292,7 +292,6 @@ jobs:
               echo "clash.release.key.password=$ANDROID_KEY_PASSWORD"
             } > "$HOME/.gradle/gradle.properties"
             gradle -p platforms/android --no-daemon \
-              -Pandroid.aapt2FromMavenOverride="$ANDROID_HOME/build-tools/35.0.0/aapt2.exe" \
               assembleRelease bundleRelease
           else
             echo "::warning::未配置 ANDROID_KEYSTORE_BASE64 等密钥，产出 Debug 签名 APK（不可用于正式发布）"
